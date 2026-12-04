@@ -565,7 +565,7 @@ installer writes. Delete that file first for a clean run.
 
 Use a workload with a small model, such as Krea-2-Turbo with only 4x-UltraSharp ticked, so the runs stay short.
 
-1. Open the welcome screen. **Expect:** exactly one new tile, "Update ComfyUI or Download Models", directly after ComfyUI.
+1. Open the welcome screen. **Expect:** exactly one new tile, "Update ComfyUI or Download Models", directly after ComfyUI, with its own picture (the cat with the wrench).
 2. Click it. **Expect:** "What do you want to do?" with two cards. "Update existing ComfyUI" says "Coming soon" and can't be clicked. Click "Download models only".
 3. **Expect:** "Select workload", with no workload that has no models (no Blank ComfyUI). Each card's button says "Download models". Back leads to the two cards.
 4. Pick Krea-2-Turbo. **Expect:** the stages are Location, Content, Confirm, Install, with no System stage. Location shows "Download folder" with an empty box, Next disabled, and "Choose a folder to download into." in red under the hint.
