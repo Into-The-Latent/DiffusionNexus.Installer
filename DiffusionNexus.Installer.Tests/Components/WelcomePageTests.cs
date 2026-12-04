@@ -90,8 +90,10 @@ public class WelcomePageTests : BunitContext
         var tile = cut.FindAll(".software-card")[1];
         tile.QuerySelector("a")!.GetAttribute("href").Should().Be("/existing");
         tile.QuerySelector(".software-card-name")!.TextContent.Should().Be("Update ComfyUI or Download Models");
-        tile.QuerySelector("img").Should().BeNull("a second ComfyUI logo beside the first reads as a duplicate tile");
-        tile.QuerySelector(".software-card-art-text")!.TextContent.Should().Be("Update or Download");
+        var art = tile.QuerySelector(".software-card-art img")!;
+        art.GetAttribute("src").Should().Be("img/software/update-or-download.jpg",
+            "a second ComfyUI logo beside the first reads as a duplicate tile");
+        art.GetAttribute("alt").Should().Be("Update or Download", "that is what the picture says");
         cut.FindAll("a[href='/existing']").Should().ContainSingle("the owner allows at most one new tile");
     }
 

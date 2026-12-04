@@ -42,9 +42,15 @@ public class SoftwareLogosTests
         // a silent 404 -- the kind of failure no unit test sees and every user does.
         var path = SoftwareLogos.PathFor(type)!;
 
-        var file = Path.Combine(WwwRoot(), path.Replace('/', Path.DirectorySeparatorChar));
+        File.Exists(FileFor(path)).Should().BeTrue($"SoftwareLogos maps {type} to '{path}', so that file must exist");
+    }
 
-        File.Exists(file).Should().BeTrue($"SoftwareLogos maps {type} to '{path}', so that file must exist");
+    [Fact]
+    public void Ships_the_picture_of_the_update_or_download_tile()
+    {
+        // Not a RepositoryType, so the theories above do not reach it.
+        SoftwareLogos.UpdateOrDownload.Should().StartWith("img/software/");
+        File.Exists(FileFor(SoftwareLogos.UpdateOrDownload)).Should().BeTrue();
     }
 
     [Fact]
@@ -54,6 +60,8 @@ public class SoftwareLogosTests
         // a neutral tile, not a broken image or a KeyNotFoundException on the first screen.
         SoftwareLogos.PathFor(RepositoryType.None).Should().BeNull();
     }
+
+    private static string FileFor(string path) => Path.Combine(WwwRoot(), path.Replace('/', Path.DirectorySeparatorChar));
 
     /// <summary>
     /// Walked up from the test assembly rather than hardcoded: the absolute path differs per

@@ -18,6 +18,12 @@ namespace DiffusionNexus.Installer.Electron.Services;
 public static class SoftwareLogos
 {
     /// <summary>
+    /// The tile for people who already have ComfyUI. Its own picture, because it stands right next to
+    /// the ComfyUI tile. Not in <see cref="PathFor"/>: the tile is an action, not a software.
+    /// </summary>
+    public const string UpdateOrDownload = "img/software/update-or-download.jpg";
+
+    /// <summary>
     /// wwwroot-relative URL of the card artwork, or null when none ships for this software.
     /// No leading slash: the app is served from the root but the asset URLs stay base-href
     /// relative, matching how app.css is referenced.
