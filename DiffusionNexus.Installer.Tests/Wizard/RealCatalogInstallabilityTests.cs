@@ -27,7 +27,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
 {
     // Every Installer-targeted workload in the embedded seed except Config535, which pairs torch
     // 2.8.0 with CUDA 13.0 (no such wheel) and is refused by the pipeline before step 1 -- see
-    // Config535_is_blocked_for_an_impossible_torch_pairing. The four DiffusionNexusCore workloads
+    // Config535_is_blocked_for_an_impossible_torch_pairing. The five DiffusionNexusCore workloads
     // never reach the gallery and are filtered out before this list is compared.
     private static readonly string[] ExpectedInstallableNames =
     [
@@ -48,6 +48,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
         "LTX-2-3-V1.1-Director-GGUF",
         "LTX2 - GGUF - Legacy",
         "MiniMax H3",
+        "MOSS-Image",
         "Qwen-Image-2.1",
         "Qwen-Image-Edit-2511 - 2512 - Layered",
         "Qwen-Image-Edit-2511 - Deprecated",
@@ -122,7 +123,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
     ]);
 
     [Fact]
-    public async Task Exactly_twenty_one_of_the_twenty_two_installer_workloads_are_installable()
+    public async Task Exactly_twenty_two_of_the_twenty_three_installer_workloads_are_installable()
     {
         var workloads = (await ReadCatalogWorkloadsAsync())
             .Where(w => w.WorkloadTarget == WorkloadTargetType.Installer)
@@ -135,7 +136,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
         var blocked = workloads.Where(w => !registry.IsInstallable(w)).Select(w => w.Name).ToList();
 
         installable.Should().BeEquivalentTo(ExpectedInstallableNames,
-            "these are the twenty-one Installer-targeted workloads slice 2's modules cover");
+            "these are the twenty-two Installer-targeted workloads slice 2's modules cover");
         blocked.Should().BeEquivalentTo(workloads.Select(w => w.Name).Except(ExpectedInstallableNames),
             "Config535 must be blocked, not silently allowed");
         blocked.Should().Equal("Config535");
