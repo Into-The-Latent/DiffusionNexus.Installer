@@ -221,8 +221,16 @@ the catalog reaches those lists correctly.
       close dialog appears instead, and "Keep downloading" leaves the run alone. A reload the page
       starts itself, such as the Reload link of the "An unhandled error has occurred" bar, is
       never held: the page reloads and shows the running download again;
+    - after such a reload, close the window without clicking into it first. **Expect:** the same
+      dialog (seen 2026-12-05: Electron holds the close even on a page that never had a click);
     - start the installer again and close it without starting anything, and again after a run has
       ended. **Expect:** it closes at once, with no dialog.
+13. A cloned folder is trusted by Git once (SDK 2.6.0). Note how many lines
+    `git config --global --get-all safe.directory` prints. Install a ComfyUI workload into a new
+    folder. **Expect:** the install log has "Repository added to Git safe.directory", and the list
+    has one line more: the ComfyUI folder, with forward slashes. Delete that install folder and
+    install into it again. **Expect:** "Repository already in Git safe.directory", and the list has
+    the same number of lines as after the first install.
 
 ## 4. Known limitations
 
