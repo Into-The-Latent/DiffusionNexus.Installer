@@ -1046,8 +1046,9 @@ progress {
     font-size: .9rem;
 }
 
-.path-row + .busy-note {
-    margin: .9rem 0 0;
+/* Under the box, the note and the summary that replaces it keep the same gap, so nothing jumps. */
+.path-row + .folder-status > * {
+    margin: .75rem 0 0;
 }
 
 .busy-note-text {

@@ -55,12 +55,15 @@ public class ExistingFolderPanelTests : BunitContext
     {
         var module = await ModuleAsync();
         var cut = Render<ExistingFolderPanel>(p => p.Add(x => x.Module, module));
+        // There before the note: a live region that arrives holding its text is often not read at all.
+        cut.Find("[role=status].folder-status").TextContent.Trim().Should().BeEmpty();
 
         cut.Find(".path-row input").Input(Folder);
 
-        var working = cut.Find("[role=status].folder-check");
+        var working = cut.Find("[role=status] .folder-check");
         working.QuerySelector(".spinner").Should().NotBeNull("a line that does not move looked like a page that had stopped");
-        working.TextContent.Should().Contain("Checking your ComfyUI").And.Contain("Python").And.Contain("seconds");
+        // The SDK gives the probe two minutes: no smaller promise.
+        working.TextContent.Should().Contain("Checking your ComfyUI").And.Contain("Python").And.Contain("two minutes");
         // Where the answer will appear, under the box, not above it in hint grey.
         cut.Markup.IndexOf("folder-check", StringComparison.Ordinal)
             .Should().BeGreaterThan(cut.Markup.IndexOf("path-row", StringComparison.Ordinal));
@@ -81,5 +84,27 @@ public class ExistingFolderPanelTests : BunitContext
             cut.FindAll(".folder-check").Should().BeEmpty();
             cut.Find("[data-role=found]").TextContent.Should().Contain("2.11.0 with CUDA 13.0");
         }, TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Coming_back_keeps_the_summary_while_it_is_checked_again()
+    {
+        // The answer only changes if the install did, so the summary the user saw stays on screen.
+        _answer.SetResult(Supported());
+        var again = new TaskCompletionSource<ExistingComfyUIProfile>();
+        var module = await ModuleAsync();
+        module.Folder = Folder;
+        await module.WhenAnswered;
+        _inspector.Setup(i => i.InspectAsync(Folder, It.IsAny<CancellationToken>())).Returns(again.Task);
+        var cut = Render<ExistingFolderPanel>(p => p.Add(x => x.Module, module));
+
+        await module.RefreshAfterResumeAsync();
+        cut.Render();
+
+        cut.Find("[data-role=found]").TextContent.Should().Contain("2.11.0 with CUDA 13.0");
+        cut.Find("[role=status] .folder-check").TextContent.Should().Contain("Checking your ComfyUI again");
+
+        again.SetResult(Supported());
+        cut.WaitForAssertion(() => cut.FindAll(".folder-check").Should().BeEmpty(), TimeSpan.FromSeconds(10));
     }
 }

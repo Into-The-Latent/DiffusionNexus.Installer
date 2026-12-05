@@ -1,6 +1,8 @@
 @* Work the user waits for, in seconds rather than a blink (#80): a spinner, so the page visibly
-   works, and a line that says what is going on. role="status" so a screen reader says it once. *@
-<div class="busy-note @Class" role="status">
+   works, and a line that says what is going on. No role of its own: put it inside a role="status"
+   element that is always rendered, because a live region that arrives already holding its text is
+   often not read at all. *@
+<div class="busy-note @Class">
     <span class="spinner" aria-hidden="true"></span>
     <div class="busy-note-text">
         <span>@Text</span>

@@ -7,11 +7,14 @@
 <section class="panel">
     <h2>Install location</h2>
     <p class="panel-hint">Where the software gets installed.</p>
-    @if (Module.IsCheckingFolder)
-    {
-        <BusyNote Class="folder-check" Text="Checking this folder..." />
-    }
-    else if (Module.Validate() is { IsValid: false, ErrorMessage: { } problem })
+    @* Always there, so a screen reader announces the note when it appears (#80). *@
+    <div class="folder-status" role="status">
+        @if (Module.IsCheckingFolder)
+        {
+            <BusyNote Class="folder-check" Text="Checking this folder..." />
+        }
+    </div>
+    @if (!Module.IsCheckingFolder && Module.Validate() is { IsValid: false, ErrorMessage: { } problem })
     {
         @* Shown here, next to the box it is about; the page skips this module in its own list. *@
         <p class="validation-error">@problem</p>
