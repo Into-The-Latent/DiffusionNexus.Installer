@@ -4,6 +4,7 @@ using DiffusionNexus.Installer.Core.Catalog;
 using DiffusionNexus.Installer.Core.Gallery;
 using DiffusionNexus.Installer.Core.Wizard;
 using DiffusionNexus.Installer.Electron.Components.Pages;
+using DiffusionNexus.Installer.Electron.Services;
 using DiffusionNexus.Installer.SDK.Catalog;
 using DiffusionNexus.Installer.SDK.Models.Configuration;
 using DiffusionNexus.Installer.SDK.Models.Entities;
@@ -93,6 +94,20 @@ public class SelectMultipleTests : BunitContext
         var grid = cut.Find(".workload-grid");
         grid.Children[0].GetAttribute("data-role").Should().Be("update-only");
         grid.Children[0].TextContent.Should().Contain("Update only").And.Contain("Updates ComfyUI and adds no workload.");
+    }
+
+    [Fact]
+    public void The_tile_has_its_own_picture()
+    {
+        Arrange(Workload("A"));
+
+        var cut = RenderPath(WizardMode.UpdateExisting);
+
+        // In the same art box as every workload tile beside it (#77).
+        var art = cut.Find("[data-role=update-only] .card-art img");
+        art.GetAttribute("src").Should().Be(SoftwareLogos.UpdateOnly);
+        // Named like every tile's picture (WorkloadCard, the Update or Download tile on Welcome).
+        art.GetAttribute("alt").Should().Be("Update only");
     }
 
     [Fact]

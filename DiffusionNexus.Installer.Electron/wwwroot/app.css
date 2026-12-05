@@ -1905,9 +1905,11 @@ progress {
     gap: 16px;
 }
 
+/* The picture runs edge to edge on top, as on the workload tiles, so the padding is on the body. */
 .choice-card {
-    display: block;
-    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--panel);
@@ -1917,6 +1919,15 @@ progress {
 
 a.choice-card:hover {
     border-color: var(--accent);
+}
+
+/* Everything else comes from .card-art, which the art box also carries: only the shape differs. */
+.choice-card-art {
+    aspect-ratio: 16 / 9;
+}
+
+.choice-card-body {
+    padding: 20px;
 }
 
 .choice-card h2 {
@@ -2052,11 +2063,6 @@ a.choice-card:hover {
     border: 1px solid var(--border);
     border-radius: 11px;
     background: var(--panel);
-}
-
-.choice-card .choice-soon {
-    margin-top: 10px;
-    font-weight: 600;
 }
 
 .software-not-found {

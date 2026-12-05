@@ -23,6 +23,15 @@ public static class SoftwareLogos
     /// </summary>
     public const string UpdateOrDownload = "img/software/update-or-download.jpg";
 
+    /// <summary>The Update only tile on the workload screen of the update path, square like the tiles beside it.</summary>
+    public const string UpdateOnly = "img/software/update-only.jpg";
+
+    /// <summary>The Update existing ComfyUI card on "What do you want to do?": wide, above the card's title.</summary>
+    public const string UpdateExisting = "img/software/update-existing.jpg";
+
+    /// <summary>The Download models only card on "What do you want to do?": wide, above the card's title.</summary>
+    public const string ModelsOnly = "img/software/models-only.jpg";
+
     /// <summary>
     /// wwwroot-relative URL of the card artwork, or null when none ships for this software.
     /// No leading slash: the app is served from the root but the asset URLs stay base-href
