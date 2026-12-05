@@ -203,6 +203,26 @@ the catalog reaches those lists correctly.
     Then install one large model onto an exFAT or FAT32 drive, such as a USB stick. **Expect:**
     "<file> comes over one connection: this drive can't hold the file in far-apart parts." and a
     complete file.
+12. Closing the window during a run (#71). Start "Download models only" for a workload with a
+    large model, at 8 GB, into a scratch folder, and close the window (the X) while a file
+    downloads. **Expect:** the window stays and asks "A download is running", with "Keep
+    downloading" and "Stop and close"; the download goes on behind it.
+    - press "Keep downloading". **Expect:** the dialog goes away and the download goes on;
+    - close again and press "Stop and close". **Expect:** the dialog says "Stopping…" with its
+      buttons off, the window closes within a few seconds, no installer process is left in Task
+      Manager, and no `.part` file is left in the scratch folder;
+    - start a fresh install or an update and close during it. **Expect:** the same dialog, worded
+      "An installation is running" / "Keep installing" or "An update is running" / "Keep updating";
+    - close the window during a short run, leave the dialog open and let the run finish by itself. **Expect:** the
+      dialog goes away and the window stays, showing the result;
+    - minimize the window during a download and close it from the taskbar. **Expect:** the window
+      comes back to the front with the dialog;
+    - press Ctrl+R during a download. **Expect (intended):** the page does not reload; the same
+      close dialog appears instead, and "Keep downloading" leaves the run alone. A reload the page
+      starts itself, such as the Reload link of the "An unhandled error has occurred" bar, is
+      never held: the page reloads and shows the running download again;
+    - start the installer again and close it without starting anything, and again after a run has
+      ended. **Expect:** it closes at once, with no dialog.
 
 ## 4. Known limitations
 

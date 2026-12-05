@@ -105,6 +105,11 @@
     <ProjectReference Include="..\DiffusionNexus.Installer.Core\DiffusionNexus.Installer.Core.csproj" />
   </ItemGroup>
 
+  <!-- For the few settings a test shortens rather than waits out, such as CloseGuard.StopTimeout. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="DiffusionNexus.Installer.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="Assets\Catalog\catalog.zip" LogicalName="catalog.zip" />
     <EmbeddedResource Include="Assets\Catalog\manifest.json" LogicalName="manifest.json" />

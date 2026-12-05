@@ -29,4 +29,18 @@ public sealed class ElectronPostInstallActions : IPostInstallActions
 
         return Task.CompletedTask;
     }
+
+    public async Task ShowInstallerAsync()
+    {
+        if (!ElectronHost.IsActive) return;
+
+        // The one window, as ElectronFolderPicker finds it.
+        var window = ElectronApi.WindowManager.BrowserWindows.FirstOrDefault();
+        if (window is null) return;
+
+        // Show() alone leaves a minimized window minimized.
+        if (await window.IsMinimizedAsync()) window.Restore();
+        window.Show();
+        window.Focus();
+    }
 }

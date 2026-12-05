@@ -128,6 +128,9 @@ public sealed class InstallSession : IInstallSession, IDisposable
             _catalogRow = null;
         }
 
+        // What the run ended as. Set on Phase only at the very end: see the finally.
+        var ended = InstallPhase.Failed;
+
         try
         {
             // Inside the try: a throw here used to escape uncaught and wedge Phase at Running.
@@ -180,21 +183,21 @@ public sealed class InstallSession : IInstallSession, IDisposable
             }
 
             Result = result;
-            Phase = result.IsCancelled ? InstallPhase.Cancelled
+            ended = result.IsCancelled ? InstallPhase.Cancelled
                   : result.IsSuccess ? InstallPhase.Completed
                   : InstallPhase.Failed;
         }
         catch (OperationCanceledException)
         {
             Result = InstallationResult.Cancelled($"{RunName(plan)} cancelled.");
-            Phase = InstallPhase.Cancelled;
+            ended = InstallPhase.Cancelled;
         }
         catch (Exception ex)
         {
             // The UI must always end with a truthful outcome; an escaping exception would leave
             // the Install screen stuck on "Running" forever.
             Result = InstallationResult.Failure($"{RunName(plan)} failed: {ex.Message}");
-            Phase = InstallPhase.Failed;
+            ended = InstallPhase.Failed;
         }
         finally
         {
@@ -204,11 +207,22 @@ public sealed class InstallSession : IInstallSession, IDisposable
             try { _flushTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan); }
             catch (ObjectDisposedException) { }
 
-            // After the outcome is known -- the file header names it -- and before the final
-            // notification, so the "Log saved to" line is in the last render.
-            WriteLogFile(plan);
-
-            NotifyNow();
+            try
+            {
+                // After the outcome is known -- the file header names it -- and before the final
+                // notification, so the "Log saved to" line is in the last render.
+                WriteLogFile(plan, ended);
+            }
+            finally
+            {
+                // Only now does the run leave Running, right before the notification that says so.
+                // A change from the timer still on its way must not see it ended any earlier: the
+                // close guard (#71) quits the app the moment it does, and that would cut the log
+                // file short. In a finally of its own: a run left in Running would refuse every
+                // later run and keep the close guard asking for good.
+                Phase = ended;
+                NotifyNow();
+            }
         }
     }
 
@@ -255,12 +269,12 @@ public sealed class InstallSession : IInstallSession, IDisposable
     /// installer still being open (issue #14). Nowhere to write it -- the folder never got created -- means no file, never a
     /// failed run; InstallLogFile.TryWrite owns that rule.
     /// </summary>
-    private void WriteLogFile(WizardPlan plan)
+    private void WriteLogFile(WizardPlan plan, InstallPhase ended)
     {
         var now = DateTimeOffset.Now;
         var (lines, truncated) = SnapshotLog();
 
-        var outcome = Result is null ? Phase.ToString() : $"{Phase}: {Result.Message}";
+        var outcome = Result is null ? ended.ToString() : $"{ended}: {Result.Message}";
         var text = InstallLogFile.Compose(
             plan.Selection.Workload.Name, plan.Selection.TargetFolder, outcome, now, lines, truncated);
 
