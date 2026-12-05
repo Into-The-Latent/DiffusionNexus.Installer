@@ -72,7 +72,10 @@ function onBeforeUnload(event) {
 }
 
 /// Holds every close back and hands it to `dotNetRef.OnCloseRequested`, until disarm().
+/// The call came over a live circuit, so it also says the connection is back: the reconnect
+/// dialog closes itself after a resumed circuit without the "hide" event.
 export function arm(dotNetRef) {
+    connected = true;
     owner = dotNetRef;
     window.addEventListener('beforeunload', onBeforeUnload);
 }

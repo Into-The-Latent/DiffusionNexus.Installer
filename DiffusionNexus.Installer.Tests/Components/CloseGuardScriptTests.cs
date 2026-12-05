@@ -90,6 +90,17 @@ public class CloseGuardScriptTests
     }
 
     [Fact]
+    public void An_arm_counts_as_connected()
+    {
+        // The reconnect dialog closes itself after a resumed circuit, with no "hide" event. The
+        // module outlives that, and a stale "not connected" would hold no close for the rest of the
+        // page's life. An arm call comes over a live circuit, so it proves the connection is back.
+        var arm = Regex.Match(Script(), @"export function arm\(dotNetRef\) \{(?<body>[^}]*)\}").Groups["body"].Value;
+
+        arm.Should().Contain("connected = true;");
+    }
+
+    [Fact]
     public void Disarm_takes_the_handler_off()
     {
         var disarm = Regex.Match(Script(), @"export function disarm\(\) \{(?<body>[^}]*)\}").Groups["body"].Value;

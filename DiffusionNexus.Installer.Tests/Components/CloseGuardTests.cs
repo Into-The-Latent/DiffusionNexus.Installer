@@ -194,8 +194,10 @@ public class CloseGuardTests : BunitContext
 
         guard.WaitForAssertion(() => _order.Should().Equal("cancel", "close after 1 disarm"));
 
-        // Still Running, and a change arrives: arming again now would hold back the quit.
+        // Still Running, and a change arrives: arming again now would hold back the quit. The
+        // empty InvokeAsync lets the change's posted work run first, so the count is not read early.
         Phase(InstallPhase.Running);
+        await guard.InvokeAsync(() => { });
         Arms.Should().Be(1);
     }
 

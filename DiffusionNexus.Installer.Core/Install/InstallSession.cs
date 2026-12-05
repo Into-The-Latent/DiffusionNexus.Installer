@@ -207,15 +207,22 @@ public sealed class InstallSession : IInstallSession, IDisposable
             try { _flushTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan); }
             catch (ObjectDisposedException) { }
 
-            // After the outcome is known -- the file header names it -- and before the final
-            // notification, so the "Log saved to" line is in the last render.
-            WriteLogFile(plan, ended);
-
-            // Only now does the run leave Running, right before the notification that says so. A
-            // change from the timer still on its way must not see it ended any earlier: the close
-            // guard (#71) quits the app the moment it does, and that would cut the log file short.
-            Phase = ended;
-            NotifyNow();
+            try
+            {
+                // After the outcome is known -- the file header names it -- and before the final
+                // notification, so the "Log saved to" line is in the last render.
+                WriteLogFile(plan, ended);
+            }
+            finally
+            {
+                // Only now does the run leave Running, right before the notification that says so.
+                // A change from the timer still on its way must not see it ended any earlier: the
+                // close guard (#71) quits the app the moment it does, and that would cut the log
+                // file short. In a finally of its own: a run left in Running would refuse every
+                // later run and keep the close guard asking for good.
+                Phase = ended;
+                NotifyNow();
+            }
         }
     }
 
