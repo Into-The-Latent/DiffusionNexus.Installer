@@ -36,7 +36,7 @@
        already holding its text is often not read at all. Only the note is in it, or every change
        would read the whole summary out. Under the summary, so the summary never moves (#80). *@
     <div class="folder-status" role="status">
-        @if (Module.IsChecking)
+        @if (_regionInPage && Module.IsChecking)
         {
             @* The check reads the folder and starts the install's Python for its torch; the SDK gives that two minutes. *@
             @if (Module.Summary is { Count: > 0 })
@@ -61,7 +61,21 @@
     /// </summary>
     [Parameter] public EventCallback Changed { get; set; }
 
+    /// <summary>
+    /// The remembered folder's check usually still runs when the page first shows, and a status
+    /// region that arrives holding its note is often not read. So the first render leaves it empty
+    /// and the note follows one render later.
+    /// </summary>
+    private bool _regionInPage;
+
     protected override void OnInitialized() => Module.FolderCheckAnswered += OnAnswered;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        _regionInPage = true;
+        StateHasChanged();
+    }
 
     private void OnAnswered() => _ = InvokeAsync(async () =>
     {

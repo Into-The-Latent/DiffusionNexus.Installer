@@ -32,10 +32,10 @@ public class ExistingFolderPanelTests : BunitContext
         _inspector.Setup(i => i.InspectAsync(Folder, It.IsAny<CancellationToken>())).Returns(_answer.Task);
     }
 
-    private async Task<ExistingFolderModule> ModuleAsync()
+    private async Task<ExistingFolderModule> ModuleAsync(string? remembered = null)
     {
         var settings = new Mock<IUserSettingsRepository>();
-        settings.Setup(s => s.GetOrCreateForCurrentUserAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings());
+        settings.Setup(s => s.GetOrCreateForCurrentUserAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings { LastExistingComfyUIFolder = remembered });
         var workload = new InstallationConfiguration { Name = "A", Repository = new MainRepositorySettings { Type = RepositoryType.ComfyUI } };
         var union = ExtendConfigurationMerger.Union([new WorkloadChoice(workload, 0)]);
         var selection = new WizardSelection { Workload = union.Configuration, Mode = WizardMode.UpdateExisting };
@@ -68,6 +68,18 @@ public class ExistingFolderPanelTests : BunitContext
         cut.Markup.IndexOf("folder-check", StringComparison.Ordinal)
             .Should().BeGreaterThan(cut.Markup.IndexOf("path-row", StringComparison.Ordinal));
         cut.FindAll(".validation-error").Should().BeEmpty("nothing is wrong yet");
+    }
+
+    [Fact]
+    public async Task The_remembered_folder_still_being_checked_when_the_page_shows_gets_the_note()
+    {
+        // Its check starts before the page shows. The note follows the first render, so the status
+        // region is in the page before it, and a screen reader reads it.
+        var module = await ModuleAsync(remembered: Folder);
+
+        var cut = Render<ExistingFolderPanel>(p => p.Add(x => x.Module, module));
+
+        cut.Find("[role=status] .folder-check .spinner");
     }
 
     [Fact]
