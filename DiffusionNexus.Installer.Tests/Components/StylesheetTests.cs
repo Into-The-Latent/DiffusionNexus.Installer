@@ -49,6 +49,9 @@ public class StylesheetTests
         Regex.IsMatch(css, @"\.choice-card-art\s+img\s*\{").Should().BeFalse(".choice-card-art img would copy .card-art img");
         Regex.Match(css, @"\.choice-card-art\s*\{(?<body>[^}]*)\}").Groups["body"].Value.Trim()
             .Should().Be("aspect-ratio: 16 / 9;", ".choice-card-art must not redeclare what .card-art already says");
+        // Same specificity, so the later rule wins: above .card-art, its 1 / 1 would crop the wide pictures square.
+        Regex.Match(css, @"\.choice-card-art\s*\{").Index.Should().BeGreaterThan(Regex.Match(css, @"\.card-art\s*\{").Index,
+            ".choice-card-art must come after .card-art to override its aspect-ratio");
 
         foreach (var duplicate in new[] { "workload-card-art", "software-card-art", "workload-card-unavailable", "software-card-unavailable" })
         {
