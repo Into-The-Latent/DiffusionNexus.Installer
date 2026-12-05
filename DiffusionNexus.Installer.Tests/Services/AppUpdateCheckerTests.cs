@@ -412,15 +412,34 @@ public class AppUpdateCheckerTests : IDisposable
         await checker.CheckAsync();
         _feed.Tags = ["v3.0.9", "v3.1.1", "v3.0.8"];
         await checker.CheckAsync();
-        _feed.Tags = ["v3.1.2", "v3.0.9"];
+        _feed.Tags = ["v3.1.1", "v3.0.9"];      // in order again: the pin is lifted
         await checker.CheckAsync();
-        _feed.Tags = ["v3.0.10", "v3.1.2"];
+        _feed.Tags = ["v3.0.10", "v3.1.1"];     // the same tag pinned again after the lift
         await checker.CheckAsync();
 
         _log.Lines.Where(l => l.StartsWith("A newer release", StringComparison.Ordinal)).Should().Equal(
             "A newer release was published after v3.1.0; checking v3.1.0 directly.",
             "A newer release was published after v3.1.1; checking v3.1.1 directly.",
-            "A newer release was published after v3.1.2; checking v3.1.2 directly.");
+            "A newer release was published after v3.1.1; checking v3.1.1 directly.");
+    }
+
+    [Fact]
+    public async Task A_pin_that_failed_is_written_again_when_the_same_release_is_pinned_next()
+    {
+        // Between the two lines the log says the check could not pin; without the second line it
+        // would read as if the last check had not been pinned either.
+        Installed();
+        _catalog.Channel = CatalogChannel.Preview;
+        _feed.Tags = ["v3.0.8", "v3.1.0"];
+        var checker = Create();
+
+        await checker.CheckAsync();
+        _shell.ConfigPathFailure = new InvalidOperationException("bridge socket was not found");
+        await checker.CheckAsync();
+        _shell.ConfigPathFailure = null;
+        await checker.CheckAsync();
+
+        _log.Lines.Count(l => l.StartsWith("A newer release was published after v3.1.0", StringComparison.Ordinal)).Should().Be(2);
     }
 
     [Fact]

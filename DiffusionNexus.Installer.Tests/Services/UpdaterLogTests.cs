@@ -180,13 +180,15 @@ public class UpdaterLogTests
     {
         _log.MarkChecking();
         _log.MarkUpToDate();
-        var raised = 0;
-        _log.Changed += () => raised++;
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        var lastSeen = new List<string>();
+        _log.Changed += () => lastSeen.Add(_log.Lines[^1]);
 
         _log.MarkChecking();
         _log.MarkUpToDate();
 
-        raised.Should().BeGreaterThanOrEqualTo(2);
+        // The page renders on Changed, so the last one must come after the new time was written.
+        lastSeen[^1].Should().EndWith("Last checked at 12:00:30.");
     }
 
     [Fact]
