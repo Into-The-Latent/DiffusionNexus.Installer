@@ -1,5 +1,6 @@
 using Bunit;
 using DiffusionNexus.Installer.Electron.Components.Pages;
+using DiffusionNexus.Installer.Electron.Services;
 using DiffusionNexus.Installer.SDK.Shared.Services.Feedback;
 using DiffusionNexus.Installer.Tests.Support;
 using FluentAssertions;
@@ -39,6 +40,23 @@ public class ExistingChoicePageTests : BunitContext
         card.GetAttribute("href").Should().Be("/existing/models");
         card.TextContent.Should().Contain("Download models only")
             .And.Contain("Downloads a workload's models into any folder you choose. We don't check the folder, and nothing else is installed or changed.");
+    }
+
+    [Theory]
+    [InlineData("update-card", SoftwareLogos.UpdateExisting)]
+    [InlineData("models-card", SoftwareLogos.ModelsOnly)]
+    public void Each_card_shows_its_picture_above_its_title(string role, string picture)
+    {
+        var cut = Render<ExistingChoice>();
+
+        var card = cut.Find($"a[data-role={role}]");
+
+        // #77. Decorative: the title right under it says the same, so a screen reader skips it.
+        var art = card.QuerySelector(".choice-card-art img");
+        art.Should().NotBeNull();
+        art!.GetAttribute("src").Should().Be(picture);
+        art.GetAttribute("alt").Should().BeEmpty();
+        card.Children[0].ClassList.Should().Contain("choice-card-art");
     }
 
     [Fact]

@@ -53,6 +53,17 @@ public class SoftwareLogosTests
         File.Exists(FileFor(SoftwareLogos.UpdateOrDownload)).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(SoftwareLogos.UpdateOnly)]
+    [InlineData(SoftwareLogos.UpdateExisting)]
+    [InlineData(SoftwareLogos.ModelsOnly)]
+    public void Ships_the_pictures_of_the_update_choices(string path)
+    {
+        // #77: the Update only tile and the two cards on "What do you want to do?".
+        path.Should().StartWith("img/software/");
+        File.Exists(FileFor(path)).Should().BeTrue($"'{path}' must ship under wwwroot");
+    }
+
     [Fact]
     public void Falls_back_rather_than_throwing_for_a_software_with_no_artwork()
     {
