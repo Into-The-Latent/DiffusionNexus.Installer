@@ -222,15 +222,20 @@ the catalog reaches those lists correctly.
       starts itself, such as the Reload link of the "An unhandled error has occurred" bar, is
       never held: the page reloads and shows the running download again;
     - after such a reload, close the window without clicking into it first. **Expect:** the same
-      dialog (seen 2026-12-05: Electron holds the close even on a page that never had a click);
+      dialog (seen 2026-12-05: Electron holds the close even on a page that never had a click).
+      To start such a reload on purpose: start the installer with `--remote-debugging-port=9333`,
+      open `chrome://inspect` in Chrome or Edge, inspect the installer page, and run
+      `location.reload()` in its console during a download;
     - start the installer again and close it without starting anything, and again after a run has
       ended. **Expect:** it closes at once, with no dialog.
-13. A cloned folder is trusted by Git once (SDK 2.6.0). Note how many lines
-    `git config --global --get-all safe.directory` prints. Install a ComfyUI workload into a new
-    folder. **Expect:** the install log has "Repository added to Git safe.directory", and the list
-    has one line more: the ComfyUI folder, with forward slashes. Delete that install folder and
-    install into it again. **Expect:** "Repository already in Git safe.directory", and the list has
-    the same number of lines as after the first install.
+13. A cloned folder is trusted by Git once (SDK 2.6.0). List what Git trusts with
+    `git config --global --includes --get-all safe.directory` (the same list the installer reads),
+    and pick an install folder whose ComfyUI path is not in it yet. If the list has a `*` line, Git
+    trusts every folder and nothing is added: skip to the second install. Install a ComfyUI
+    workload into that folder. **Expect:** the install log has "Repository added to Git
+    safe.directory", and the list has one line more: the ComfyUI folder, with forward slashes.
+    Delete that install folder and install into it again. **Expect:** "Repository already in Git
+    safe.directory", and the list has the same number of lines as after the first install.
 
 ## 4. Known limitations
 
