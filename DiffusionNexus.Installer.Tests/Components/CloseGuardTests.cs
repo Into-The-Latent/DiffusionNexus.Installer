@@ -39,6 +39,7 @@ public class CloseGuardTests : BunitContext
         _actions.Setup(a => a.CloseInstallerAsync())
             .Callback(() => _order.Add($"close after {JSInterop.Invocations["disarm"].Count} disarm"))
             .Returns(Task.CompletedTask);
+        _actions.Setup(a => a.ShowInstallerAsync()).Returns(Task.CompletedTask);
 
         Services.AddSingleton(_session.Object);
         Services.AddSingleton(_actions.Object);
@@ -265,5 +266,48 @@ public class CloseGuardTests : BunitContext
         raise.Should().NotThrow();
         guard.WaitForAssertion(() => Disarms.Should().Be(1));
         await guard.InvokeAsync(() => DisposeComponentsAsync());
+    }
+
+    [Fact]
+    public async Task Opening_the_dialog_brings_the_window_forward()
+    {
+        // A close asked for from the taskbar of a minimized window would open the dialog where
+        // nobody sees it, and the next stop is Task Manager -- the unclean kill this is here to stop.
+        var guard = await GuardOverARunAsync();
+
+        await AskToCloseAsync(guard);
+        await AskToCloseAsync(guard);
+
+        guard.FindAll(".modal-card").Should().ContainSingle();
+        _actions.Verify(a => a.ShowInstallerAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_window_that_cannot_be_brought_forward_still_gets_the_dialog()
+    {
+        _actions.Setup(a => a.ShowInstallerAsync()).ThrowsAsync(new InvalidOperationException("No window."));
+        var guard = await GuardOverARunAsync();
+
+        await AskToCloseAsync(guard);
+
+        guard.FindAll(".modal-card").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_quit_that_failed_leaves_the_guard_on_for_the_next_run()
+    {
+        _actions.Setup(a => a.CloseInstallerAsync()).ThrowsAsync(new InvalidOperationException("Quit refused."));
+        var guard = await GuardOverARunAsync();
+        guard.Instance.StopTimeout = TimeSpan.FromHours(1);
+        await AskToCloseAsync(guard);
+
+        Button(guard, "Stop and close").Click();
+        Phase(InstallPhase.Cancelled);
+        guard.WaitForAssertion(() => _actions.Verify(a => a.CloseInstallerAsync(), Times.Once));
+        guard.WaitForAssertion(() => guard.FindAll(".modal-card").Should().BeEmpty());
+
+        Phase(InstallPhase.Running);
+
+        guard.WaitForAssertion(() => Arms.Should().Be(2, "a new run is guarded like the first"));
     }
 }

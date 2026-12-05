@@ -24,4 +24,12 @@ public interface IPostInstallActions
 
     /// <summary>Closes the installer. A no-op where <see cref="CanCloseInstaller"/> is false.</summary>
     Task CloseInstallerAsync();
+
+    /// <summary>
+    /// Brings the installer's window back: restored if minimized, shown and focused. Used when the
+    /// window must ask something about a close, which a minimized window would ask where nobody
+    /// sees it (#71). A no-op by default, and where there is no window, so a host or a fake written
+    /// before this member keeps compiling.
+    /// </summary>
+    Task ShowInstallerAsync() => Task.CompletedTask;
 }

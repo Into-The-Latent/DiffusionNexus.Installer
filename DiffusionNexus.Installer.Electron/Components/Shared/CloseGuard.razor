@@ -118,6 +118,17 @@
 
         _open = true;
         StateHasChanged();
+
+        // A close asked for from the taskbar of a minimized window would otherwise open the dialog
+        // where nobody sees it, and the next stop is Task Manager.
+        try
+        {
+            await Actions.ShowInstallerAsync();
+        }
+        catch (Exception)
+        {
+            // The dialog is open either way; the window just stays where it is.
+        }
     });
 
     private void Keep() => _open = false;
@@ -136,17 +147,8 @@
 
         Session.Cancel();
 
-        if (Running)
-        {
-            try
-            {
-                await Task.WhenAny(_runEnded.Task, Task.Delay(StopTimeout, _lifetime.Token));
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
+        // WhenAny does not throw when the delay is cancelled by a teardown; the check below covers it.
+        if (Running) await Task.WhenAny(_runEnded.Task, Task.Delay(StopTimeout, _lifetime.Token));
 
         if (_disposed) return;
 
@@ -162,10 +164,13 @@
         }
         catch (Exception)
         {
-            // Nothing to show it on that would help: the guard is off, so the X closes the window.
+            // Nothing to show it on that would help. The guard goes back to following the run: on
+            // again if it is still going (the limit ran out), and for every run after this one.
             _open = false;
             _stopping = false;
+            _closing = false;
             StateHasChanged();
+            await SyncAsync();
         }
     }
 
