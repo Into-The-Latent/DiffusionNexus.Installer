@@ -57,6 +57,10 @@ public sealed class AppUpdateChecker(
     // The channel last written to the log. Every check used to repeat it.
     private CatalogChannel? _loggedChannel;
 
+    // The tag the pin line last named. Every pinned check used to repeat it, and a line between two
+    // checks ends the log's up-to-date entry, so each press still added three lines (#68).
+    private string? _loggedPin;
+
     /// <summary>Never throws: a failed update check must not take the app down, which works fine on an older version.</summary>
     public async Task CheckAsync()
     {
@@ -159,6 +163,8 @@ public sealed class AppUpdateChecker(
 
     private async Task ApplyPinAsync((AppUpdateConfig Config, string Tag)? pin)
     {
+        // Every way out below but a pin that took means this check is not pinned: a pin later says so again.
+        if (pin is null) _loggedPin = null;
         if (pin is { } p)
         {
             try
@@ -169,13 +175,18 @@ public sealed class AppUpdateChecker(
                 // check must put the shipped config back.
                 _pinned = true;
                 await shell.SetUpdateConfigPathAsync(_pinnedConfigPath).ConfigureAwait(false);
-                log.Append($"A newer release was published after {p.Tag}; checking {p.Tag} directly.");
+                if (_loggedPin != p.Tag)
+                {
+                    _loggedPin = p.Tag;
+                    log.Append($"A newer release was published after {p.Tag}; checking {p.Tag} directly.");
+                }
                 return;
             }
             catch (Exception ex)
             {
                 // A temp folder that cannot be written, or an updater that would not take the
                 // path, costs this check the right answer -- not the check.
+                _loggedPin = null;
                 log.Append($"{p.Tag} could not be checked directly ({ex.Message}); checking the newest release only.");
             }
         }
