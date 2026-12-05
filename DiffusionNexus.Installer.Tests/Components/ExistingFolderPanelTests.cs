@@ -17,7 +17,7 @@ namespace DiffusionNexus.Installer.Tests.Components;
 
 /// <summary>
 /// The update's folder box (#80): the check starts the install's Python to read its torch, which
-/// can take up to 30 seconds, and the page has to look busy meanwhile instead of idle.
+/// the SDK gives up to two minutes, and the page has to look busy meanwhile instead of idle.
 /// </summary>
 public class ExistingFolderPanelTests : BunitContext
 {
@@ -76,12 +76,13 @@ public class ExistingFolderPanelTests : BunitContext
         var module = await ModuleAsync();
         var cut = Render<ExistingFolderPanel>(p => p.Add(x => x.Module, module));
         cut.Find(".path-row input").Input(Folder);
+        cut.Find("[role=status] .spinner");
 
         _answer.SetResult(Supported());
 
         cut.WaitForAssertion(() =>
         {
-            cut.FindAll(".folder-check").Should().BeEmpty();
+            cut.FindAll(".spinner").Should().BeEmpty();
             cut.Find("[data-role=found]").TextContent.Should().Contain("2.11.0 with CUDA 13.0");
         }, TimeSpan.FromSeconds(10));
     }
@@ -103,6 +104,10 @@ public class ExistingFolderPanelTests : BunitContext
 
         cut.Find("[data-role=found]").TextContent.Should().Contain("2.11.0 with CUDA 13.0");
         cut.Find("[role=status] .folder-check").TextContent.Should().Contain("Checking your ComfyUI again");
+        // The note is read out, not the whole summary with it; and it sits under the summary, so the summary never moves.
+        cut.Find("[role=status]").QuerySelector("[data-role=found]").Should().BeNull();
+        cut.Markup.IndexOf("folder-status", StringComparison.Ordinal)
+            .Should().BeGreaterThan(cut.Markup.IndexOf("data-role=\"found\"", StringComparison.Ordinal));
 
         again.SetResult(Supported());
         cut.WaitForAssertion(() => cut.FindAll(".folder-check").Should().BeEmpty(), TimeSpan.FromSeconds(10));

@@ -21,13 +21,24 @@
         <input type="text" @bind:get="Module.Folder" @bind:set="OnFolderTyped" @bind:event="oninput" />
         <button class="btn-secondary" @onclick="Browse">Browse...</button>
     </div>
-    @* Always there, so a screen reader announces what appears in it: a region that arrives already
-       holding its text is often not read at all. *@
+    @* Coming back re-checks the same folder and keeps this answer on screen meanwhile. *@
+    @if (Module.Summary is { Count: > 0 } summary)
+    {
+        <dl class="summary" data-role="found">
+            @foreach (var (label, value) in summary)
+            {
+                <dt>@label</dt>
+                <dd>@value</dd>
+            }
+        </dl>
+    }
+    @* Always there, so a screen reader announces the note when it appears: a region that arrives
+       already holding its text is often not read at all. Only the note is in it, or every change
+       would read the whole summary out. Under the summary, so the summary never moves (#80). *@
     <div class="folder-status" role="status">
         @if (Module.IsChecking)
         {
-            @* Where the answer will appear. The check starts the install's Python to read its torch (#80);
-               the SDK gives that up to two minutes. Coming back keeps the summary while it runs again. *@
+            @* The check reads the folder and starts the install's Python for its torch; the SDK gives that two minutes. *@
             @if (Module.Summary is { Count: > 0 })
             {
                 <BusyNote Class="folder-check" Text="Checking your ComfyUI again..." />
@@ -35,18 +46,8 @@
             else
             {
                 <BusyNote Class="folder-check" Text="Checking your ComfyUI..."
-                          Hint="We start its Python to see which Torch it has. That usually takes a few seconds, on a slow disk or network drive up to two minutes." />
+                          Hint="We look at its files and start its Python to see which Torch it has. That usually takes a few seconds, on a slow disk or network drive up to two minutes." />
             }
-        }
-        @if (Module.Summary is { Count: > 0 } summary)
-        {
-            <dl class="summary" data-role="found">
-                @foreach (var (label, value) in summary)
-                {
-                    <dt>@label</dt>
-                    <dd>@value</dd>
-                }
-            </dl>
         }
     </div>
 </section>
