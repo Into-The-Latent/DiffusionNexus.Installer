@@ -1036,6 +1036,53 @@ progress {
     margin-bottom: .5rem;
 }
 
+/* Work that takes seconds, such as a folder check that starts the install's Python (#80): a
+   spinner, so the page visibly works, and a line that says what is going on. */
+.busy-note {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: 0 0 .75rem;
+    font-size: .9rem;
+}
+
+.path-row + .busy-note {
+    margin: .9rem 0 0;
+}
+
+.busy-note-text {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+}
+
+.busy-note-hint {
+    color: var(--muted);
+    font-size: .85rem;
+}
+
+.spinner {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spinner {
+        animation-duration: 2.4s;
+    }
+}
+
 /* Licences page: the generated notices, verbatim. */
 .notices {
     margin: 1rem 0 0;

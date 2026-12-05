@@ -1,5 +1,6 @@
 @using DiffusionNexus.Installer.Core.Host
 @using DiffusionNexus.Installer.Core.Modules
+@using DiffusionNexus.Installer.Electron.Components.Shared
 @implements IDisposable
 @inject IFolderPicker FolderPicker
 
@@ -8,7 +9,7 @@
     <p class="panel-hint">Where the software gets installed.</p>
     @if (Module.IsCheckingFolder)
     {
-        <p class="panel-hint folder-check">Checking this folder...</p>
+        <BusyNote Class="folder-check" Text="Checking this folder..." />
     }
     else if (Module.Validate() is { IsValid: false, ErrorMessage: { } problem })
     {

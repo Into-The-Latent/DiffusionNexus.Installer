@@ -315,4 +315,16 @@ public class StylesheetTests
 
         depth.Should().Be(0, "every block that is opened must be closed");
     }
+
+    [Fact]
+    public void the_working_spinner_turns_and_turns_slower_for_reduced_motion()
+    {
+        // #80: the line that said a folder was being checked never moved, and the page looked stopped.
+        var css = File.ReadAllText(Path.Combine(RepoRoot(), "DiffusionNexus.Installer.Electron", "wwwroot", "app.css"));
+
+        Regex.Match(css, @"\.spinner\s*\{(?<body>[^}]*)\}").Groups["body"].Value.Should().Contain("animation: spin ");
+        Regex.IsMatch(css, @"@keyframes\s+spin\s*\{").Should().BeTrue();
+        Regex.IsMatch(css, @"@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.spinner\s*\{[^}]*animation-duration")
+            .Should().BeTrue("it still says the page works, only calmer");
+    }
 }

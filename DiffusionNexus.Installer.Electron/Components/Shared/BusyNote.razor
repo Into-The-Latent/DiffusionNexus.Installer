@@ -1,0 +1,23 @@
+@* Work the user waits for, in seconds rather than a blink (#80): a spinner, so the page visibly
+   works, and a line that says what is going on. role="status" so a screen reader says it once. *@
+<div class="busy-note @Class" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <div class="busy-note-text">
+        <span>@Text</span>
+        @if (Hint is not null)
+        {
+            <span class="busy-note-hint">@Hint</span>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>What is going on, for example "Checking this folder...".</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+
+    /// <summary>Why it takes a while, in the hint grey under the text.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>Extra classes, a hook for tests and for the place it sits in.</summary>
+    [Parameter] public string? Class { get; set; }
+}
