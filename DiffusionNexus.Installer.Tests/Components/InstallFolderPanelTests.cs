@@ -154,7 +154,9 @@ public class InstallFolderPanelTests : BunitContext
 
         cut.Find("input").Input(@"\\nas\share\AI");
 
-        cut.Find(".panel-hint.folder-check").TextContent.Should().Contain("Checking this folder");
+        var working = cut.Find("[role=status] .folder-check");
+        working.TextContent.Should().Contain("Checking this folder");
+        working.QuerySelector(".spinner").Should().NotBeNull("a sleeping share takes about 21 seconds to answer (#60, #80)");
         cut.FindAll(".validation-error").Should().BeEmpty("a check under way is not a problem yet");
         var changesWhileChecking = changes;
 

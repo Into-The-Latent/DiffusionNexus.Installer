@@ -1,16 +1,13 @@
 @using DiffusionNexus.Installer.Core.Host
 @using DiffusionNexus.Installer.Core.Modules
+@using DiffusionNexus.Installer.Electron.Components.Shared
 @implements IDisposable
 @inject IFolderPicker FolderPicker
 
 <section class="panel">
     <h2>Your ComfyUI</h2>
     <p class="panel-hint">Choose the folder of the ComfyUI you want to update. We check it before anything changes.</p>
-    @if (Module.IsChecking)
-    {
-        <p class="panel-hint folder-check">Checking this folder...</p>
-    }
-    else if (Module.Validate() is { IsValid: false, ErrorMessage: { } problem })
+    @if (!Module.IsChecking && Module.Validate() is { IsValid: false, ErrorMessage: { } problem })
     {
         @* Shown here, next to the box it is about; the page skips this module in its own list. *@
         <p class="validation-error" data-role="folder-problem">@problem</p>
@@ -24,6 +21,7 @@
         <input type="text" @bind:get="Module.Folder" @bind:set="OnFolderTyped" @bind:event="oninput" />
         <button class="btn-secondary" @onclick="Browse">Browse...</button>
     </div>
+    @* Coming back re-checks the same folder and keeps this answer on screen meanwhile. *@
     @if (Module.Summary is { Count: > 0 } summary)
     {
         <dl class="summary" data-role="found">
@@ -34,6 +32,24 @@
             }
         </dl>
     }
+    @* Always there, so a screen reader announces the note when it appears: a region that arrives
+       already holding its text is often not read at all. Only the note is in it, or every change
+       would read the whole summary out. Under the summary, so the summary never moves (#80). *@
+    <div class="folder-status" role="status">
+        @if (_regionInPage && Module.IsChecking)
+        {
+            @* The check reads the folder and starts the install's Python for its torch; the SDK gives that two minutes. *@
+            @if (Module.Summary is { Count: > 0 })
+            {
+                <BusyNote Class="folder-check" Text="Checking your ComfyUI again..." />
+            }
+            else
+            {
+                <BusyNote Class="folder-check" Text="Checking your ComfyUI..."
+                          Hint="We look at its files and start its Python to see which Torch it has. That usually takes a few seconds, on a slow disk or network drive up to two minutes." />
+            }
+        }
+    </div>
 </section>
 
 @code {
@@ -45,7 +61,21 @@
     /// </summary>
     [Parameter] public EventCallback Changed { get; set; }
 
+    /// <summary>
+    /// The remembered folder's check usually still runs when the page first shows, and a status
+    /// region that arrives holding its note is often not read. So the first render leaves it empty
+    /// and the note follows one render later.
+    /// </summary>
+    private bool _regionInPage;
+
     protected override void OnInitialized() => Module.FolderCheckAnswered += OnAnswered;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        _regionInPage = true;
+        StateHasChanged();
+    }
 
     private void OnAnswered() => _ = InvokeAsync(async () =>
     {
