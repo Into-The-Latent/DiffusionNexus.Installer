@@ -189,6 +189,20 @@ the catalog reaches those lists correctly.
     good copy is in `models\vae\`, the file in `old\` is gone, and its report row says "removed the
     old copy at". Run it once more with two such copies in different subfolders. **Expect:** only
     the one the check found is removed, and the other stays.
+11. Downloads over several connections (SDK 2.5.0). Install a workload with a large Hugging Face
+    model, such as Krea-2-Turbo, onto an NTFS drive. **Expect:** the install log has "Downloading
+    <file> over 8 connections at once." for every model of 64 MB or more, one progress bar per file
+    that only moves forward, and a speed near what the line can do. While such a file downloads:
+    - press "Skip this file". **Expect:** the file is reported as skipped, the next model starts, and no `.part`
+      file is left in the model folder;
+    - press Cancel. **Expect:** the install stops as cancelled, not as failed, and no `.part` file
+      is left;
+    - pull the network cable for about ten seconds. **Expect:** the download carries on by itself
+      and the finished file has the size Hugging Face states.
+
+    Then install one large model onto an exFAT or FAT32 drive, such as a USB stick. **Expect:**
+    "<file> comes over one connection: this drive can't hold the file in far-apart parts." and a
+    complete file.
 
 ## 4. Known limitations
 
