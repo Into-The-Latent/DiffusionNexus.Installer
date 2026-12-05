@@ -10,7 +10,22 @@ namespace DiffusionNexus.Installer.Tests.Services;
 /// </summary>
 public class UpdaterLogTests
 {
-    private readonly UpdaterLog _log = new();
+    private readonly ManualClock _clock = new();
+    private readonly UpdaterLog _log;
+
+    public UpdaterLogTests() => _log = new UpdaterLog { Time = _clock };
+
+    /// <summary>A clock that stands at 12:00:00 UTC until a test moves it; local time is UTC here.</summary>
+    private sealed class ManualClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
 
     [Fact]
     public void Starts_not_checked_with_nothing_waiting()
@@ -67,7 +82,111 @@ public class UpdaterLogTests
 
         _log.Status.Should().Be(AppUpdateStatus.UpToDate);
         _log.UpdateAvailable.Should().BeFalse();
-        _log.Lines.Should().Equal("Checking for updates...", "No update available - this is the latest version.");
+        _log.Lines.Should().Equal("Checking for updates...", "No update available - this is the latest version. Last checked at 12:00:00.");
+    }
+
+    // ----- #68: repeated checks do not fill the log -----
+
+    [Fact]
+    public void Ten_checks_while_up_to_date_leave_one_entry_with_the_time_of_the_last()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(7));
+            _log.MarkChecking();
+            _log.MarkUpToDate();
+        }
+
+        // 12:00:00 plus 10 x 7 s: the entry moved on with every press, so the button visibly did something.
+        _log.Lines.Should().Equal("Checking for updates...", "No update available - this is the latest version. Last checked at 12:01:10.");
+    }
+
+    [Fact]
+    public void A_check_under_way_after_an_up_to_date_entry_adds_no_line_of_its_own()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        _log.MarkChecking();
+
+        // The status reads Checking meanwhile; the entry gets its new time when the answer comes.
+        _log.Status.Should().Be(AppUpdateStatus.Checking);
+        _log.Lines.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void An_error_between_two_up_to_date_checks_stays_visible()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _log.MarkChecking();
+        _log.MarkCheckFailed("offline");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        _log.Lines.Should().Equal(
+            "Checking for updates...",
+            "No update available - this is the latest version. Last checked at 12:00:00.",
+            "Updater error: offline",
+            "Checking for updates...",
+            "No update available - this is the latest version. Last checked at 12:02:00.");
+    }
+
+    [Fact]
+    public void An_error_event_between_two_up_to_date_checks_stays_visible()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        _log.MarkChecking();
+        _log.MarkFailed("net::ERR_INTERNET_DISCONNECTED");
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        _log.Lines.Should().HaveCount(5).And.Contain("Updater error: net::ERR_INTERNET_DISCONNECTED");
+    }
+
+    [Fact]
+    public void A_channel_line_ends_the_entry_so_the_next_check_writes_its_own()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        _log.Append("Following Preview app releases.");
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        _log.Lines.Should().Equal(
+            "Checking for updates...",
+            "No update available - this is the latest version. Last checked at 12:00:00.",
+            "Following Preview app releases.",
+            "Checking for updates...",
+            "No update available - this is the latest version. Last checked at 12:00:00.");
+    }
+
+    [Fact]
+    public void An_update_found_after_an_up_to_date_entry_gets_its_own_line()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        _log.MarkChecking();
+        _log.MarkAvailable("3.1.0");
+
+        _log.Lines.Should().EndWith("Update available: 3.1.0. Downloading...").And.HaveCount(3);
+    }
+
+    [Fact]
+    public void A_refreshed_entry_still_raises_changed()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        var raised = 0;
+        _log.Changed += () => raised++;
+
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        raised.Should().BeGreaterThanOrEqualTo(2);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace DiffusionNexus.Installer.Electron.Services;
@@ -44,6 +45,10 @@ public sealed class UpdaterLog
     private readonly List<string> _lines = new();
     private readonly Lock _gate = new();
 
+    // True while the last line is the up-to-date entry. A repeated check that comes to the same answer
+    // then moves that entry's time on instead of writing two more lines (#68); any other line ends it.
+    private bool _lastIsUpToDate;
+
     /// <summary>Raised after every mutation. Handlers must marshal to their own sync context.</summary>
     public event Action? Changed;
 
@@ -53,6 +58,9 @@ public sealed class UpdaterLog
     /// turn hangs on it, and a throwing subscriber to that must not lose it.
     /// </summary>
     public event Action? CheckAnswered;
+
+    /// <summary>The clock the up-to-date entry reads its time from. Tests set their own.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     public AppUpdateStatus Status { get; private set; }
 
@@ -82,15 +90,33 @@ public sealed class UpdaterLog
         }
     }
 
-    public void Append(string message)
+    public void Append(string message) => Write(message, LineKind.New);
+
+    private enum LineKind
+    {
+        /// <summary>A line of its own, which also ends the up-to-date entry.</summary>
+        New,
+
+        /// <summary>"Checking for updates...": left out while the up-to-date entry is the last line.</summary>
+        Checking,
+
+        /// <summary>The up-to-date entry: replaces the last line when that is the entry already.</summary>
+        UpToDate,
+    }
+
+    private void Write(string message, LineKind kind)
     {
         lock (_gate)
         {
-            _lines.Add(message);
+            if (kind == LineKind.UpToDate && _lastIsUpToDate) _lines[^1] = message;
+            else if (!(kind == LineKind.Checking && _lastIsUpToDate)) _lines.Add(message);
+
+            // A check under way keeps the entry: the answer to it is what the entry is about.
+            if (kind != LineKind.Checking) _lastIsUpToDate = kind == LineKind.UpToDate;
         }
 
-        // Also to stdout: updater problems are otherwise invisible unless someone is watching
-        // the window, and the window is exactly what is unavailable when an update goes wrong.
+        // Also to stdout, every time: updater problems are otherwise invisible unless someone is
+        // watching the window, and the window is exactly what is unavailable when an update goes wrong.
         Console.WriteLine($"[updater] {message}");
 
         Changed?.Invoke();
@@ -109,14 +135,17 @@ public sealed class UpdaterLog
     public void MarkChecking()
     {
         Set(AppUpdateStatus.Checking);
-        Append("Checking for updates...");
+        Write("Checking for updates...", LineKind.Checking);
     }
 
     public void MarkUpToDate()
     {
         CheckAnswered?.Invoke();
         Set(AppUpdateStatus.UpToDate);
-        Append("No update available - this is the latest version.");
+
+        // The time is what shows a repeated press did something, now that it writes no new line.
+        var checkedAt = Time.GetLocalNow().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        Write($"No update available - this is the latest version. Last checked at {checkedAt}.", LineKind.UpToDate);
     }
 
     public void MarkAvailable(string version)
