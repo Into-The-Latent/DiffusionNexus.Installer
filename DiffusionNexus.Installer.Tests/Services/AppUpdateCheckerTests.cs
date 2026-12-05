@@ -379,6 +379,50 @@ public class AppUpdateCheckerTests : IDisposable
         _shell.Calls.Should().Equal(["allowPrerelease=False", $"configPath={shipped}", "check"]);
     }
 
+    // #68 review round 1: the pin line came with every check, so on Preview behind a newer Stable hotfix
+    // each press still added three lines and ended the up-to-date entry before the check began.
+    [Fact]
+    public async Task Ten_checks_pinned_to_the_same_release_leave_one_pin_line_and_one_entry()
+    {
+        Installed();
+        _catalog.Channel = CatalogChannel.Preview;
+        _feed.Tags = ["v3.0.8", "v3.1.0"];
+        var checker = Create();
+
+        for (var i = 0; i < 10; i++)
+        {
+            await checker.CheckAsync();
+            _log.MarkChecking();
+            _log.MarkUpToDate();
+        }
+
+        _log.Lines.Should().HaveCount(4);
+        _log.Lines.Count(l => l.StartsWith("A newer release was published after v3.1.0", StringComparison.Ordinal)).Should().Be(1);
+        _log.Lines[^1].Should().StartWith("No update available");
+    }
+
+    [Fact]
+    public async Task A_pin_to_another_release_or_after_the_pin_was_lifted_is_written_again()
+    {
+        Installed();
+        _catalog.Channel = CatalogChannel.Preview;
+        var checker = Create();
+
+        _feed.Tags = ["v3.0.8", "v3.1.0"];
+        await checker.CheckAsync();
+        _feed.Tags = ["v3.0.9", "v3.1.1", "v3.0.8"];
+        await checker.CheckAsync();
+        _feed.Tags = ["v3.1.2", "v3.0.9"];
+        await checker.CheckAsync();
+        _feed.Tags = ["v3.0.10", "v3.1.2"];
+        await checker.CheckAsync();
+
+        _log.Lines.Where(l => l.StartsWith("A newer release", StringComparison.Ordinal)).Should().Equal(
+            "A newer release was published after v3.1.0; checking v3.1.0 directly.",
+            "A newer release was published after v3.1.1; checking v3.1.1 directly.",
+            "A newer release was published after v3.1.2; checking v3.1.2 directly.");
+    }
+
     [Fact]
     public async Task A_pin_is_lifted_once_the_feed_is_back_in_order()
     {
