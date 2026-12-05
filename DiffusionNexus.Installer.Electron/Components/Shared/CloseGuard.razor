@@ -119,8 +119,17 @@
         _open = true;
         StateHasChanged();
 
-        // A close asked for from the taskbar of a minimized window would otherwise open the dialog
-        // where nobody sees it, and the next stop is Task Manager.
+        // Not awaited: the page gives this answer 5 s and drops its guard when they run out, while
+        // bringing the window forward is a round trip to Electron with no limit of its own.
+        _ = BringForwardAsync();
+    });
+
+    /// <summary>
+    /// A close asked for from the taskbar of a minimized window would otherwise open the dialog
+    /// where nobody sees it, and the next stop is Task Manager.
+    /// </summary>
+    private async Task BringForwardAsync()
+    {
         try
         {
             await Actions.ShowInstallerAsync();
@@ -129,9 +138,20 @@
         {
             // The dialog is open either way; the window just stays where it is.
         }
-    });
+    }
 
-    private void Keep() => _open = false;
+    /// <summary>
+    /// Closes the dialog and sends the guard again: the page drops it by itself when an answer comes
+    /// too late, and the next close must be asked about as well.
+    /// </summary>
+    private async Task Keep()
+    {
+        _open = false;
+        if (!Running || _closing) return;
+
+        _armed = false;
+        await ArmAsync();
+    }
 
     /// <summary>
     /// Cancels exactly as the Cancel button does, waits for the run to end (or for the limit), takes

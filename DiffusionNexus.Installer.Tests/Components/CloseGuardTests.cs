@@ -294,6 +294,36 @@ public class CloseGuardTests : BunitContext
     }
 
     [Fact]
+    public async Task The_answer_to_the_page_never_waits_for_the_window_to_come_forward()
+    {
+        // close-guard.js gives the answer 5 s and takes the guard off when it runs out. Bringing the
+        // window forward is a round trip to Electron with no limit of its own: waited for, a slow one
+        // would leave the dialog on screen over a guard the page has already dropped.
+        _actions.Setup(a => a.ShowInstallerAsync()).Returns(new TaskCompletionSource().Task);
+        var guard = await GuardOverARunAsync();
+
+        var answered = AskToCloseAsync(guard);
+
+        await answered.WaitAsync(TimeSpan.FromSeconds(5));
+        guard.FindAll(".modal-card").Should().ContainSingle();
+        _actions.Verify(a => a.ShowInstallerAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task Keep_puts_the_guard_back_on_in_case_the_page_took_it_off()
+    {
+        // The page drops its guard by itself when an answer comes too late. The user who presses
+        // Keep wants the next close asked about as well.
+        var guard = await GuardOverARunAsync();
+        await AskToCloseAsync(guard);
+
+        Button(guard, "Keep downloading").Click();
+
+        guard.WaitForAssertion(() => Arms.Should().Be(2));
+        Disarms.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_quit_that_failed_leaves_the_guard_on_for_the_next_run()
     {
         _actions.Setup(a => a.CloseInstallerAsync()).ThrowsAsync(new InvalidOperationException("Quit refused."));

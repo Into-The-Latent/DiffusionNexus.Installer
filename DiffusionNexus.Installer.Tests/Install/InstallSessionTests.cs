@@ -556,6 +556,70 @@ public class InstallSessionTests
     }
 
     [Fact]
+    public async Task The_run_leaves_running_only_after_its_log_file_is_written()
+    {
+        // The close guard (#71) quits the app the moment it sees the run leave Running. Seen any
+        // earlier -- by a coalesced change that was already on its way -- the quit cuts the log file
+        // short or loses it. A change from the timer waits here for Phase to move, then looks.
+        var folder = Directory.CreateTempSubdirectory("dn-log-").FullName;
+        try
+        {
+            var ticked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var started = 0;
+            var orchestrator = new Mock<IInstallationOrchestrator>();
+            orchestrator
+                .Setup(o => o.InstallAsync(
+                    It.IsAny<InstallationConfiguration>(), It.IsAny<string>(), It.IsAny<InstallationOptions>(),
+                    It.IsAny<IProgress<InstallLogEntry>>(), It.IsAny<IProgress<InstallationProgress>>(),
+                    It.IsAny<IProgress<DownloadProgress>>(), It.IsAny<Func<CancellationToken>>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(async (InstallationConfiguration _, string _, InstallationOptions _,
+                                IProgress<InstallLogEntry> log, IProgress<InstallationProgress> _,
+                                IProgress<DownloadProgress> _, Func<CancellationToken> _, CancellationToken _) =>
+                {
+                    Volatile.Write(ref started, 1);
+                    log.Report(new InstallLogEntry { Timestamp = DateTime.UtcNow, Message = "cancelling", Level = SdkLogLevel.Info });
+                    await ticked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    return InstallationResult.Cancelled("Installation cancelled.");
+                });
+            using var session = new InstallSession(orchestrator.Object, TimeSpan.FromMilliseconds(5));
+            var seen = new List<(InstallPhase Phase, string? LogFile)>();
+            var waiting = 0;
+            var plan = await PlanInAsync(folder);
+            session.Changed += () =>
+            {
+                // Not the run's own first notification: waiting in that one would hold the run itself.
+                if (Volatile.Read(ref started) == 1 && session.Phase == InstallPhase.Running
+                    && Interlocked.Exchange(ref waiting, 1) == 0)
+                {
+                    ticked.TrySetResult();
+                    // A tight loop, not SpinWait: that one sleeps between looks, long enough for a
+                    // small log file to be written meanwhile.
+                    var deadline = Environment.TickCount64 + 10_000;
+                    while (session.Phase == InstallPhase.Running && Environment.TickCount64 < deadline)
+                        Thread.MemoryBarrier();
+                }
+
+                if (session.Phase != InstallPhase.Running)
+                    lock (seen) seen.Add((session.Phase, session.LogFilePath));
+            };
+
+            await session.StartAsync(plan);
+
+            lock (seen)
+            {
+                seen.Should().NotBeEmpty();
+                seen.Should().OnlyContain(s => s.LogFile != null,
+                    "whoever sees the run end may quit the app, so the log file must be written by then");
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task A_failed_run_still_writes_its_log_with_the_outcome_in_the_header()
     {
         var folder = Directory.CreateTempSubdirectory("dn-log-").FullName;

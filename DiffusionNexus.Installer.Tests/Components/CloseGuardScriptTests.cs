@@ -52,7 +52,18 @@ public class CloseGuardScriptTests
         // Its "Reload" link is the way out of a dead circuit.
         var errorShown = Regex.Match(Script(), @"function errorShown\(\) \{(?<body>[^}]*)\}").Groups["body"].Value;
 
-        errorShown.Should().Contain("getElementById('blazor-error-ui')").And.Contain("display !== 'none'");
+        errorShown.Should().Contain("display !== 'none'");
+        Script().Should().Contain("getElementById('blazor-error-ui')");
+    }
+
+    [Fact]
+    public void An_error_bar_that_was_dismissed_still_counts()
+    {
+        // Its dismiss button hides the bar, but the circuit stays dead: held then, the close would
+        // be handed to an app that cannot answer, and the first click on the X would do nothing.
+        Script().Should().MatchRegex(@"new MutationObserver\(errorShown\)\s*\.observe\(errorBar,");
+        var errorShown = Regex.Match(Script(), @"function errorShown\(\) \{(?<body>[^}]*)\}").Groups["body"].Value;
+        errorShown.Should().Contain("errored = true").And.Contain("return errored;");
     }
 
     [Fact]

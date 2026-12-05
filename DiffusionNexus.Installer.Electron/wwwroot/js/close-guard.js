@@ -9,8 +9,8 @@
 // app: with the connection to the app gone, it holds nothing. A call to the app that fails or goes
 // unanswered takes the guard off, so the close it held is lost and the next one goes through.
 //
-// A reload is never held. `beforeunload` fires for it too, and a reload during a run rejoins the
-// running session and loses nothing -- held, it would become a close.
+// A reload the page starts itself is never held. `beforeunload` fires for it too, and a reload
+// during a run rejoins the running session and loses nothing -- held, it would become a close.
 
 /// How long the app gets to take a close it was handed before the guard comes off.
 const AnswerWithin = 5000;
@@ -28,9 +28,11 @@ reconnectModal?.addEventListener('components-reconnect-state-changed', event => 
     connected = event.detail?.state === 'hide';
 });
 
-/// Set once this page starts to reload (F5, Ctrl+R, location.reload()). The page is replaced
-/// right after, and its successor arms the guard again. Without the Navigation API this stays
-/// false, and the page behaves as it did before the guard came.
+/// Set once this page starts a reload of its own (location.reload(), as the error bar's Reload
+/// link and the reconnect dialog do). The page is replaced right after, and its successor arms the
+/// guard again. Electron's own reload (Ctrl+R, its menu) fires no `navigate` event before
+/// `beforeunload`, so it is held and asked about like a close. Without the Navigation API this
+/// stays false, and the page behaves as it did before the guard came.
 let reloading = false;
 
 window.navigation?.addEventListener('navigate', event => {
@@ -38,11 +40,17 @@ window.navigation?.addEventListener('navigate', event => {
 });
 
 /// Blazor's "An unhandled error has occurred" bar: the circuit is dead, and its Reload link is
-/// the way out.
+/// the way out. Remembered once seen: its dismiss button hides the bar, but the circuit stays dead,
+/// and a close held then would be handed to an app that cannot answer.
+const errorBar = document.getElementById('blazor-error-ui');
+let errored = false;
+
 function errorShown() {
-    const bar = document.getElementById('blazor-error-ui');
-    return !!bar && getComputedStyle(bar).display !== 'none';
+    if (errorBar && getComputedStyle(errorBar).display !== 'none') errored = true;
+    return errored;
 }
+
+if (errorBar) new MutationObserver(errorShown).observe(errorBar, { attributes: true });
 
 function onBeforeUnload(event) {
     if (!owner || !connected || reloading || errorShown()) return;
