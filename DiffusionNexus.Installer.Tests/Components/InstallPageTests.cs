@@ -1071,6 +1071,39 @@ public class InstallPageTests : BunitContext
         page.Markup.Should().NotContain("Installing");
     }
 
+    // Found in a real run of 3.0.13: the page handed the stage the NAME of its field, so every run
+    // showed the text "_runNotice" under the heading and the preflight's notice never appeared.
+    [Theory]
+    [InlineData("x.safetensors is incomplete, so this run replaces it.")]
+    [InlineData(null)]
+    public async Task The_running_stage_shows_what_the_preflight_said_and_nothing_else(string? notice)
+    {
+        var session = RegisterContent(EmptyScanner());
+        var phase = InstallPhase.Idle;
+        session.SetupGet(s => s.Phase).Returns(() => phase);
+        session.Setup(s => s.StartAsync(It.IsAny<WizardPlan>(), It.IsAny<CancellationToken>()))
+            .Callback(() => phase = InstallPhase.Running).Returns(Task.CompletedTask);
+        Services.AddSingleton(Mock.Of<IMismatchedFilePrompt>());
+        var preflight = Services.GetRequiredService<IModelPreflight>();
+        Mock.Get(preflight).Setup(p => p.RunAsync(It.IsAny<WizardPlan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PreflightResult(true, null, notice));
+        var page = Render<InstallPage>(p => p.Add(x => x.WorkloadId, WorkloadId));
+
+        while (!page.Markup.Contains("Ready to install"))
+            page.FindAll("button").Single(b => b.TextContent.Trim() == "Next").Click();
+        page.Find(".checkbox input").Change(true); // disclaimer
+        await page.FindAll("button").Single(b => b.TextContent.Trim() == "Start installation").ClickAsync(new MouseEventArgs());
+
+        page.WaitForAssertion(() =>
+        {
+            phase.Should().Be(InstallPhase.Running, "the stage started the run");
+            session.Raise(s => s.Changed += null);
+            if (notice is null) page.FindAll("[data-role=run-notice]").Should().BeEmpty();
+            else page.Find("[data-role=run-notice]").TextContent.Should().Be(notice);
+        });
+        page.Markup.Should().NotContain("_runNotice");
+    }
+
     // PR #43 review: the report must name the catalog the workload was read from. A channel switch
     // from the top bar can apply another catalog while the wizard is open, so the line is taken
     // when the wizard reads the workload and travels with the plan.
