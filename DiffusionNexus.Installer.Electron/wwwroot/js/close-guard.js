@@ -6,10 +6,13 @@
 // same handler, so the app disarms the guard before it quits.
 //
 // The window can always be closed. The guard holds a close back only while it can hand it to the
-// app: with the connection to the app gone, or a call to it that fails or goes unanswered, the
-// close goes through as if there were no guard.
+// app: with the connection to the app gone, it holds nothing. A call to the app that fails or goes
+// unanswered takes the guard off, so the close it held is lost and the next one goes through.
+//
+// A reload is never held. `beforeunload` fires for it too, and a reload during a run rejoins the
+// running session and loses nothing -- held, it would become a close.
 
-/// How long the app gets to take a close it was handed before the window closes anyway.
+/// How long the app gets to take a close it was handed before the guard comes off.
 const AnswerWithin = 5000;
 
 /// The component to ask, while armed; null while not.
@@ -25,8 +28,24 @@ reconnectModal?.addEventListener('components-reconnect-state-changed', event => 
     connected = event.detail?.state === 'hide';
 });
 
+/// Set once this page starts to reload (F5, Ctrl+R, location.reload()). The page is replaced
+/// right after, and its successor arms the guard again. Without the Navigation API this stays
+/// false, and the page behaves as it did before the guard came.
+let reloading = false;
+
+window.navigation?.addEventListener('navigate', event => {
+    if (event.navigationType === 'reload') reloading = true;
+});
+
+/// Blazor's "An unhandled error has occurred" bar: the circuit is dead, and its Reload link is
+/// the way out.
+function errorShown() {
+    const bar = document.getElementById('blazor-error-ui');
+    return !!bar && getComputedStyle(bar).display !== 'none';
+}
+
 function onBeforeUnload(event) {
-    if (!owner || !connected) return;
+    if (!owner || !connected || reloading || errorShown()) return;
 
     // Both: preventDefault is the standard, returnValue is what Electron documents.
     event.preventDefault();
@@ -37,9 +56,10 @@ function onBeforeUnload(event) {
 
     Promise.race([asked.invokeMethodAsync('OnCloseRequested'), unanswered]).catch(() => {
         // Only if no newer arm came in meanwhile: that one belongs to a page that can answer.
+        // The window is not closed from here: what was held may have been a reload, and a closed
+        // window ends the run.
         if (owner !== asked) return;
         disarm();
-        window.close();
     });
 }
 

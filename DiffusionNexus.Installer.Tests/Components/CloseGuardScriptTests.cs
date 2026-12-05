@@ -25,10 +25,10 @@ public class CloseGuardScriptTests
         Regex.Match(Script(), @"function onBeforeUnload\(event\) \{(?<body>.*?)\n\}", RegexOptions.Singleline).Groups["body"].Value;
 
     [Fact]
-    public void It_holds_a_close_only_while_armed_and_connected()
+    public void It_holds_a_close_only_while_armed_connected_and_not_reloading()
     {
         // The first line of the handler decides; everything after it holds the close back.
-        Handler().TrimStart().Should().StartWith("if (!owner || !connected) return;");
+        Handler().TrimStart().Should().StartWith("if (!owner || !connected || reloading || errorShown()) return;");
     }
 
     [Fact]
@@ -38,14 +38,35 @@ public class CloseGuardScriptTests
     }
 
     [Fact]
-    public void A_call_that_fails_or_goes_unanswered_lets_the_window_close()
+    public void A_reload_is_never_held()
     {
+        // A reload during a run rejoins the session and loses nothing; held, it would become a
+        // close. The Navigation API tells the two apart, and without it the page behaves as before.
+        Script().Should().Contain("window.navigation?.addEventListener('navigate'")
+            .And.Contain("if (event.navigationType === 'reload') reloading = true;");
+    }
+
+    [Fact]
+    public void The_error_bar_counts_as_not_connected()
+    {
+        // Its "Reload" link is the way out of a dead circuit.
+        var errorShown = Regex.Match(Script(), @"function errorShown\(\) \{(?<body>[^}]*)\}").Groups["body"].Value;
+
+        errorShown.Should().Contain("getElementById('blazor-error-ui')").And.Contain("display !== 'none'");
+    }
+
+    [Fact]
+    public void A_call_that_fails_or_goes_unanswered_only_takes_the_guard_off()
+    {
+        // Not window.close(): the close that was held might have been a reload, and closing the
+        // window ends the run. The next close goes through.
         var handler = Handler();
 
         handler.Should().Contain("Promise.race([asked.invokeMethodAsync('OnCloseRequested'), unanswered])",
             "a call that never answers must count as failed");
-        handler.Should().MatchRegex(@"\.catch\(\(\) => \{[^}]*disarm\(\);\s*window\.close\(\);",
-            "a failed call takes the guard off and closes the window itself");
+        handler.Should().MatchRegex(@"\.catch\(\(\) => \{[^}]*disarm\(\);",
+            "a failed call takes the guard off");
+        Script().Should().NotContain("window.close(");
     }
 
     [Fact]

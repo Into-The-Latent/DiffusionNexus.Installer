@@ -215,6 +215,12 @@ the catalog reaches those lists correctly.
       "An installation is running" / "Keep installing" or "An update is running" / "Keep updating";
     - close the window during a short run, leave the dialog open and let the run finish by itself. **Expect:** the
       dialog goes away and the window stays, showing the result;
+    - minimize the window during a download and close it from the taskbar. **Expect:** the window
+      comes back to the front with the dialog;
+    - press Ctrl+R during a download. **Expect (intended):** the page does not reload; the same
+      close dialog appears instead, and "Keep downloading" leaves the run alone. A reload the page
+      starts itself, such as the Reload link of the "An unhandled error has occurred" bar, is
+      never held: the page reloads and shows the running download again;
     - start the installer again and close it without starting anything, and again after a run has
       ended. **Expect:** it closes at once, with no dialog.
 
