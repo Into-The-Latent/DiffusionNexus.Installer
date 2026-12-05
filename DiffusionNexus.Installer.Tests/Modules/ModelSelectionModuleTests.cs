@@ -67,8 +67,11 @@ public class ModelSelectionModuleTests
 
         watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
         scannedInTime.Should().BeNull("the panel scans again when it finds the scan stale");
-        SpinWait.SpinUntil(() => module.LastScannedFolder is not null, TimeSpan.FromSeconds(10)).Should().BeTrue();
-        module.Rows.Single().IsExisting.Should().BeTrue("the late answer still counts");
+        // Wait for the rows themselves: the commit sets LastScannedFolder before it updates them, so a
+        // test that waited for the folder read the rows from before the late answer on a slow runner (#73).
+        SpinWait.SpinUntil(() => module.Rows.Single().IsExisting, TimeSpan.FromSeconds(10))
+            .Should().BeTrue("the late answer still counts");
+        module.LastScannedFolder.Should().Be(@"\\nas\share");
     }
 
     [Fact]
