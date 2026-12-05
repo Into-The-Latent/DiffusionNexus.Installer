@@ -1921,17 +1921,9 @@ a.choice-card:hover {
     border-color: var(--accent);
 }
 
+/* Everything else comes from .card-art, which the art box also carries: only the shape differs. */
 .choice-card-art {
     aspect-ratio: 16 / 9;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-}
-
-.choice-card-art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
 }
 
 .choice-card-body {
@@ -2071,11 +2063,6 @@ a.choice-card:hover {
     border: 1px solid var(--border);
     border-radius: 11px;
     background: var(--panel);
-}
-
-.choice-card .choice-soon {
-    margin-top: 10px;
-    font-weight: 600;
 }
 
 .software-not-found {

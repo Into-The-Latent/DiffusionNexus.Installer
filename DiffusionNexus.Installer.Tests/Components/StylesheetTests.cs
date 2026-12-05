@@ -45,6 +45,11 @@ public class StylesheetTests
 
         // The component-specific classes stay ON the elements as hooks, but must carry no
         // declarations of their own -- that is what re-introduces the copy.
+        // The choice cards' wide box (#77) carries .card-art too and may say only its shape.
+        Regex.IsMatch(css, @"\.choice-card-art\s+img\s*\{").Should().BeFalse(".choice-card-art img would copy .card-art img");
+        Regex.Match(css, @"\.choice-card-art\s*\{(?<body>[^}]*)\}").Groups["body"].Value.Trim()
+            .Should().Be("aspect-ratio: 16 / 9;", ".choice-card-art must not redeclare what .card-art already says");
+
         foreach (var duplicate in new[] { "workload-card-art", "software-card-art", "workload-card-unavailable", "software-card-unavailable" })
         {
             Regex.IsMatch(css, $@"\.{duplicate}\s*\{{").Should().BeFalse(

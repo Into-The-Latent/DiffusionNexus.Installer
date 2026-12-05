@@ -56,7 +56,7 @@ public class ExistingChoicePageTests : BunitContext
         art.Should().NotBeNull();
         art!.GetAttribute("src").Should().Be(picture);
         art.GetAttribute("alt").Should().BeEmpty();
-        card.Children[0].ClassList.Should().Contain("choice-card-art");
+        card.Children[0].ClassList.Should().Contain("choice-card-art").And.Contain("card-art", "the crop and border come from the shared rule");
     }
 
     [Fact]

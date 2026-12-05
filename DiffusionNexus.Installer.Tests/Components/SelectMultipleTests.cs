@@ -104,7 +104,10 @@ public class SelectMultipleTests : BunitContext
         var cut = RenderPath(WizardMode.UpdateExisting);
 
         // In the same art box as every workload tile beside it (#77).
-        cut.Find("[data-role=update-only] .card-art img").GetAttribute("src").Should().Be(SoftwareLogos.UpdateOnly);
+        var art = cut.Find("[data-role=update-only] .card-art img");
+        art.GetAttribute("src").Should().Be(SoftwareLogos.UpdateOnly);
+        // Named like every tile's picture (WorkloadCard, the Update or Download tile on Welcome).
+        art.GetAttribute("alt").Should().Be("Update only");
     }
 
     [Fact]
