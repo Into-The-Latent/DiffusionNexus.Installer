@@ -267,11 +267,20 @@ The log file in the install folder is unchanged: same place, same name, same tex
 - "Newest" goes by file name, which needs no parsing. Records the reader cannot read count too.
 - Only files in the history folder whose names start with a valid id are ever deleted. A file that
   cannot be deleted (open in another program) is left for the next run.
+- A run never deletes its own files, also when its start time is older than the 50 newest (a clock that
+  was set back). A limit below 1 counts as 1. (Added while building, 2026-12-11.)
 
 ### 6.6 Writing safely
 
 - The record is written to `<id>.json.tmp` and then moved over `<id>.json`, so a reader never sees half
   a record. It is written twice per run: at the start and at the end.
+- Windows refuses that move while another program has the record open, whatever sharing the reader
+  asked for (found while building, 2026-12-11). The move is therefore tried up to five times, 100 ms
+  apart. A reader holds a record for milliseconds, so this covers the other app's history screen. If a
+  program holds the record for longer than that, the run keeps its log but not its outcome, and shows as
+  "Did not finish".
+- When the record was deleted while the run was going (by the user, or by the other app's limit), the
+  end of the run does not write it again. A record never comes back without its log.
 - Nothing on the writing side throws: begin, append and complete catch everything, log once through
   Serilog and carry on. After the first failed write a run stops trying, so a broken folder costs one
   attempt, not one per log line.
