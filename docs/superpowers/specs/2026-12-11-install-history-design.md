@@ -213,8 +213,13 @@ Rules for change:
 - The two apps pin different SDK versions, so a reader meets enum names a newer SDK wrote (decided
   while building, 2026-12-11). An unknown `kind` is listed with the label "Other". A report row with an
   unknown category or outcome is kept. Only an unknown `outcome` of the run hides the record, because
-  the reader could not give it the right badge; a writer that adds an outcome raises `schema`.
-  A value's name is never changed once a release has written it.
+  the reader could not give it the right badge. Adding an outcome does not raise `schema`: an older
+  reader already skips such a run record by record, and a raised `schema` would hide every run of the
+  newer app, also the ones with an outcome the older app knows.
+  A value's name is never changed once a release has written it; names are read without regard to case.
+- A reader closes a record within milliseconds, whatever the thread of its caller is doing: it reads
+  the file into memory and closes it before anything else. (A history screen with a busy UI thread
+  otherwise keeps a record open long enough to cost the other app's run its outcome; found in review.)
 - A reader does not trust what a record contains: a record without an app, an app name, a workload name
   or a target folder is skipped like an unparsable one. A record is known by its file name, whatever
   its `id` field says.
