@@ -1,7 +1,7 @@
 namespace DiffusionNexus.Installer.Electron.Services;
 
 /// <summary>
-/// The two calls <see cref="AppUpdateChecker"/> makes on Electron's auto-updater. A seam only
+/// The calls <see cref="AppUpdateChecker"/> makes on Electron's auto-updater. A seam only
 /// because <c>Electron.AutoUpdater</c> is a static that talks to a socket no test has.
 /// </summary>
 public interface IAppUpdaterShell
@@ -10,6 +10,15 @@ public interface IAppUpdaterShell
     bool IsAvailable { get; }
 
     void SetAllowPrerelease(bool allow);
+
+    /// <summary>
+    /// Whether a downloaded update installs when the app closes. The installer always turns it off: an
+    /// update installs only on "Restart and install" (issue #84). The real shell sends it as every
+    /// ElectronNET setter does, without waiting for the send, so a lost send is silent there; with the
+    /// bridge down no check or download gets through either. A shell that does throw costs the check
+    /// nothing: <see cref="AppUpdateChecker"/> catches it and logs it.
+    /// </summary>
+    void SetAutoInstallOnAppQuit(bool install);
 
     /// <summary>
     /// electron-builder's <c>app-update.yml</c> as shipped with this install, or null when there
@@ -32,6 +41,10 @@ public sealed class ElectronAppUpdaterShell : IAppUpdaterShell
     public bool IsAvailable => ElectronHost.IsActive;
 
     public void SetAllowPrerelease(bool allow) => ElectronNET.API.Electron.AutoUpdater.AllowPrerelease = allow;
+
+    // electron-updater defaults autoInstallOnAppQuit to true. ElectronNET 0.5.2 has a public setter
+    // for it (checked by reflection 2026-12-11), unlike updateConfigPath below.
+    public void SetAutoInstallOnAppQuit(bool install) => ElectronNET.API.Electron.AutoUpdater.AutoInstallOnAppQuit = install;
 
     // The .NET output is packaged as extraResources under resources/bin, and electron-builder
     // writes app-update.yml into resources/ itself -- one folder up from here.

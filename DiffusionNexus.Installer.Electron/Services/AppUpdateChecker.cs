@@ -26,6 +26,11 @@ namespace DiffusionNexus.Installer.Electron.Services;
 ///
 /// Downgrades stay off. A machine switched back to Stable while on a newer Preview build keeps
 /// that build until Stable overtakes it, rather than reinstalling an older app over itself.
+///
+/// An update installs only on "Restart and install": install-on-close is turned off on every
+/// check (issue #84), and a channel switch forgets an update downloaded on the old channel (see
+/// <see cref="UpdaterLog.ForgetDownload"/>). DiffusionNexus Studio carries a copy of this class
+/// (src/DiffusionNexus.Studio.Electron/Updates), so a fix to one belongs in the other.
 /// </summary>
 public sealed class AppUpdateChecker(
     ICatalogUpdateCoordinator catalog,
@@ -79,11 +84,26 @@ public sealed class AppUpdateChecker(
             // effect when it starts.
             var channel = await catalog.ResolveChannelAsync().ConfigureAwait(false);
 
+            // An update is installed only on "Restart and install", never on close (issue #84).
+            // Sent on every check for the same reason as allowPrerelease below. A failure costs at
+            // most this session's install-on-close, never the check.
+            try
+            {
+                shell.SetAutoInstallOnAppQuit(false);
+            }
+            catch (Exception ex)
+            {
+                log.Append($"Install-on-close could not be turned off ({ex.Message}).");
+            }
+
             // Sent on every check. The updater lives in Electron's main process and keeps what it
             // was last told, so a switch back to Stable has to be said, not assumed.
             shell.SetAllowPrerelease(channel == CatalogChannel.Preview);
             if (_loggedChannel != channel)
             {
+                // A switch, not the first check: whatever downloaded on the old channel is not this
+                // channel's to offer, so the button goes. With install-on-close off it never installs.
+                if (_loggedChannel is not null) log.ForgetDownload();
                 _loggedChannel = channel;
                 log.Append($"Following {channel} app releases.");
             }

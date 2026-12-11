@@ -671,9 +671,81 @@ public class UpdatesPageTests : BunitContext
         page.WaitForAssertion(() => page.Find(Radio(CatalogChannel.Preview)).HasAttribute("checked").Should().BeTrue());
         // The switch previewed and applied the catalog itself; a second catalog check would only
         // repeat it. The app follows the same channel and checks on its own.
-        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["allowPrerelease=True", "check"]));
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]));
         _catalog.Checks.Should().Be(0);
         page.FindAll(".validation-error").Should().BeEmpty();
+    }
+
+    // #84: an update downloaded on Preview is not Stable's to offer. Before, "Restart and install"
+    // stayed after the switch and would have installed the Preview build.
+    [Fact]
+    public void Restart_and_install_disappears_after_a_channel_switch_forgets_the_download()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        var page = Render<UpdatesPage>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        page.WaitForAssertion(() => page.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == Button));
+    }
+
+    // Review round 2 of PR #85: the switch's own check waits its turn behind a check that still
+    // runs (the startup check, or one started on an earlier visit to this page). The old channel's
+    // update has to go at the switch, not up to 90 seconds later when that turn comes.
+    [Fact]
+    public async Task Restart_and_install_disappears_at_the_switch_while_another_check_still_runs()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        var page = Render<UpdatesPage>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+
+        // A check from somewhere else than this page instance, parked inside the updater.
+        _appUpdater.CheckGate = new TaskCompletionSource();
+        var running = Services.GetRequiredService<AppUpdateChecker>().CheckAsync();
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(2));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        page.WaitForAssertion(() => page.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == Button));
+        _appUpdater.Calls.Count(c => c == "check").Should().Be(2, "the switch's own check is still waiting its turn");
+
+        _appUpdater.CheckGate.SetResult();
+        await running;
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(3));
+    }
+
+    // Review round 3 of PR #85: a click on the channel already in effect (a second click that the
+    // coordinator refuses lands the same way) is no switch, so this channel's update stays on offer.
+    [Fact]
+    public void Choosing_the_channel_already_in_effect_keeps_the_ready_update()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Stable;
+        var page = Render<UpdatesPage>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkAvailable("3.0.16");
+        _log.MarkUpdateReady("3.0.16");
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        // The check after the click has run, so everything the click does has happened.
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(2));
+        _log.UpdateReady.Should().BeTrue();
+        _log.Lines.Should().NotContain(l => l.Contains("no longer offered"));
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
     }
 
     [Fact]
@@ -981,7 +1053,7 @@ public class UpdatesPageTests : BunitContext
         page.FindAll("button").Single(b => b.TextContent.Trim() == "Switch to Stable").Click();
 
         _catalog.Confirms.Should().Be(1);
-        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["allowPrerelease=False", "check"]));
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=False", "check"]));
         page.FindAll(".channel-switch-warning").Should().BeEmpty();
         page.Find(Radio(CatalogChannel.Stable)).HasAttribute("checked").Should().BeTrue();
     }
@@ -1169,7 +1241,7 @@ public class UpdatesPageTests : BunitContext
 
         page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
 
-        _appUpdater.Calls.Should().Equal(["allowPrerelease=True", "check"]);
+        _appUpdater.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]);
         _catalog.Checks.Should().Be(1);
     }
 
