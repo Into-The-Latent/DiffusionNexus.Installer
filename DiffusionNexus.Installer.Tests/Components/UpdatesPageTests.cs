@@ -695,6 +695,36 @@ public class UpdatesPageTests : BunitContext
         page.WaitForAssertion(() => page.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == Button));
     }
 
+    // Review round 2 of PR #85: the switch's own check waits its turn behind a check that still
+    // runs (the startup check, or one started on an earlier visit to this page). The old channel's
+    // update has to go at the switch, not up to 90 seconds later when that turn comes.
+    [Fact]
+    public async Task Restart_and_install_disappears_at_the_switch_while_another_check_still_runs()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        var page = Render<UpdatesPage>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+
+        // A check from somewhere else than this page instance, parked inside the updater.
+        _appUpdater.CheckGate = new TaskCompletionSource();
+        var running = Services.GetRequiredService<AppUpdateChecker>().CheckAsync();
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(2));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        page.WaitForAssertion(() => page.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == Button));
+        _appUpdater.Calls.Count(c => c == "check").Should().Be(2, "the switch's own check is still waiting its turn");
+
+        _appUpdater.CheckGate.SetResult();
+        await running;
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(3));
+    }
+
     [Fact]
     public void Disables_the_radios_when_the_environment_pins_the_channel()
     {

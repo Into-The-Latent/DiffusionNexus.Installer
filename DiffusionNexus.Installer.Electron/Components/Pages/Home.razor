@@ -348,6 +348,13 @@
             return;
         }
 
+        // Here, not only in the check below: that check waits its turn behind one that still runs
+        // (the startup check, or one from an earlier visit to this page), for up to its answer
+        // limit, and until then "Restart and install" would offer the old channel's build on the
+        // new channel (PR #85 review round 2). The check forgets again when its turn comes, which
+        // covers whatever the running check still finds.
+        Log.ForgetDownload();
+
         await AppUpdates.CheckAsync();
     }
 

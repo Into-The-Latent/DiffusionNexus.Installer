@@ -512,3 +512,16 @@ Decisions:
   `fix(updater): review round 1 on #85 -- one lock for the updater state, the setter's comment says what it does (#84)`
 
 No live run is needed for Tasks 7 and 8: neither changes what is sent to electron-updater.
+
+---
+
+## Review round 2 (2026-12-11): rulings
+
+A second fresh review found nothing important, and three smaller points. Each was checked against
+the code and fixed inline (small edits, tests first).
+
+| # | Finding | Ruling |
+|---|---|---|
+| 1 | The round-1 rule refused a stale "update available" but still accepted a stale "no update": after a switch, a check handed back from the old channel could make the page say "up to date" for a channel that was never asked. | Fixed: `MarkUpToDate` applies the same rule, ends the turn, leaves the status alone and logs "A check from the previous channel answered (no update available); it does not count for this channel. Check for updates again." A stale error is left as it is: it shows as a failed check, which already asks for a re-check. |
+| 2 | The rule trusts "checking" to be handled before the answer of the same check; ElectronNET does not promise that order. | Accepted, and said in the field's comment: the two events are a network round trip apart, and a swap costs one refused answer that "Check for updates" recovers. |
+| 3 | `ForgetDownload` ran only when the switch's check got its turn. Behind a check that still runs, "Restart and install" kept offering the old channel's build for up to the answer limit. | Fixed: `Home.razor` `AfterSwitchAsync` forgets at the switch, before it awaits the check. The checker still forgets on its turn, which covers what the running check finds in between. |

@@ -521,4 +521,38 @@ public class UpdaterLogTests
 
         _log.UpdateReady.Should().BeTrue();
     }
+
+    // Review round 2 of PR #85: the check handed back after a switch can also answer "no update".
+    // That is the old channel's answer. The new channel was never asked, so the page must not say
+    // "up to date" for it.
+    [Fact]
+    public void A_no_update_answer_from_a_check_started_before_the_switch_does_not_count()
+    {
+        _log.MarkChecking();
+        _log.MarkCheckFailed("The update check did not answer within 90 seconds.");
+        _log.ForgetDownload();
+        var answered = 0;
+        _log.CheckAnswered += () => answered++;
+
+        _log.MarkUpToDate();
+
+        answered.Should().Be(1, "the turn of the check after the switch must still end");
+        _log.Status.Should().NotBe(AppUpdateStatus.UpToDate);
+        _log.Lines.Should().NotContain(l => l.StartsWith("No update available"));
+        _log.Lines.Should().Contain(l => l.Contains("A check from the previous channel answered") && l.Contains("Check for updates again"));
+    }
+
+    [Fact]
+    public void After_such_a_no_update_answer_a_real_check_on_the_new_channel_counts()
+    {
+        _log.MarkChecking();
+        _log.ForgetDownload();
+        _log.MarkUpToDate();
+
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+        _log.Lines.Should().Contain(l => l.StartsWith("No update available"));
+    }
 }

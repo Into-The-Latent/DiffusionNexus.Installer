@@ -69,6 +69,9 @@ public sealed class UpdaterLog
     // Whether electron-updater started a check since the last channel switch. It emits "checking" only
     // when it really starts one, never when it hands a new check the one still running (a check the
     // checker gave up on after its limit runs on in Electron). Until then an answer is the old channel's.
+    // The rule trusts "checking" to be handled before the answer of the same check. ElectronNET does
+    // not promise that order (each event has its own Task.Run), but the two are a network round trip
+    // apart; should they ever swap, the answer is refused once and "Check for updates" gets it.
     private bool _checkedSinceSwitch;
 
     /// <summary>Raised after every mutation. Handlers must marshal to their own sync context.</summary>
@@ -204,7 +207,23 @@ public sealed class UpdaterLog
     public void MarkUpToDate()
     {
         CheckAnswered?.Invoke();
-        Set(AppUpdateStatus.UpToDate);
+
+        // As in MarkAvailable: after a switch, an answer before any "checking" is the previous
+        // channel's (PR #85 review round 2). This channel was never asked, so it is not "up to date".
+        bool fromPreviousChannel;
+        lock (_state)
+        {
+            fromPreviousChannel = _foundSinceSwitch is not null && !_checkedSinceSwitch;
+            if (!fromPreviousChannel) KeepOrSet(AppUpdateStatus.UpToDate);
+        }
+
+        if (fromPreviousChannel)
+        {
+            Append("A check from the previous channel answered (no update available); it does not count for this channel. Check for updates again.");
+            return;
+        }
+
+        Changed?.Invoke();
 
         // The time is what shows a repeated press did something, now that it writes no new line.
         var checkedAt = Time.GetLocalNow().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
@@ -215,7 +234,9 @@ public sealed class UpdaterLog
     {
         // After a switch, an answer before any "checking" belongs to a check the previous channel
         // started (PR #85 review round 1). It still answers: the new channel's check is waiting for it.
-        // Its download is then ignored by MarkProgress and MarkUpdateReady, as nothing here records it.
+        // Nothing here records it, so MarkUpdateReady refuses its download when that finishes. Its
+        // progress is ignored too, unless a real check has put a version of this channel on offer by
+        // then: the ticks then show under that version until the finish sorts it out.
         string line;
         lock (_state)
         {
