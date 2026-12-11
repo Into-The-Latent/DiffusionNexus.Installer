@@ -46,7 +46,7 @@ public class AppUpdateCheckerTests : IDisposable
 
         await Create().CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class AppUpdateCheckerTests : IDisposable
 
         await Create().CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=False", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=False", "check"]);
     }
 
     // The updater lives in Electron's main process and keeps whatever it was last told, so a
@@ -71,7 +71,9 @@ public class AppUpdateCheckerTests : IDisposable
         _catalog.Channel = CatalogChannel.Stable;
         await checker.CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", "check", "allowPrerelease=False", "check"]);
+        _shell.Calls.Should().Equal([
+            "autoInstallOnAppQuit=False", "allowPrerelease=True", "check",
+            "autoInstallOnAppQuit=False", "allowPrerelease=False", "check"]);
     }
 
     [Fact]
@@ -151,8 +153,8 @@ public class AppUpdateCheckerTests : IDisposable
         await Task.WhenAll(preview, stable).WaitAsync(TimeSpan.FromSeconds(5));
 
         _shell.Calls.Should().Equal([
-            "allowPrerelease=True", $"configPath={PinnedPath}", "check",
-            "allowPrerelease=False", $"configPath={shipped}", "check"]);
+            "autoInstallOnAppQuit=False", "allowPrerelease=True", $"configPath={PinnedPath}", "check",
+            "autoInstallOnAppQuit=False", "allowPrerelease=False", $"configPath={shipped}", "check"]);
     }
 
     // ----- a check that never answers must not hold the next one (#56 testing) -----
@@ -287,7 +289,7 @@ public class AppUpdateCheckerTests : IDisposable
 
         await Create().CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", $"configPath={PinnedPath}", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", $"configPath={PinnedPath}", "check"]);
         File.ReadAllText(PinnedPath).Should().Contain("releases/download/v3.1.0").And.Contain("updaterCacheDirName: 'dn-updater'");
         _feed.UrlsRead.Should().Equal(["https://github.com/Into-The-Latent/DiffusionNexus.Installer/releases.atom"]);
     }
@@ -303,7 +305,7 @@ public class AppUpdateCheckerTests : IDisposable
 
         await Create().CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]);
     }
 
     [Fact]
@@ -315,7 +317,7 @@ public class AppUpdateCheckerTests : IDisposable
 
         await Create().Invoking(c => c.CheckAsync()).Should().NotThrowAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]);
     }
 
     // Setting the path goes through ElectronNET internals (see ElectronAppUpdaterShell). If that
@@ -340,7 +342,7 @@ public class AppUpdateCheckerTests : IDisposable
         _shell.Calls.Clear();
         await checker.CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", $"configPath={shipped}", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", $"configPath={shipped}", "check"]);
     }
 
     // The reflection target, resolved against the ElectronNET package this build references: a
@@ -359,7 +361,7 @@ public class AppUpdateCheckerTests : IDisposable
         await Create().CheckAsync();
 
         _feed.UrlsRead.Should().BeEmpty();
-        _shell.Calls.Should().Equal(["allowPrerelease=False", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=False", "check"]);
     }
 
     // A pinned updater only ever sees one release, so leaving it pinned would freeze Stable.
@@ -376,7 +378,7 @@ public class AppUpdateCheckerTests : IDisposable
         _catalog.Channel = CatalogChannel.Stable;
         await checker.CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=False", $"configPath={shipped}", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=False", $"configPath={shipped}", "check"]);
     }
 
     // #68 review round 1: the pin line came with every check, so on Preview behind a newer Stable hotfix
@@ -455,7 +457,7 @@ public class AppUpdateCheckerTests : IDisposable
         _feed.Tags = ["v3.1.1", "v3.0.8", "v3.1.0"];
         await checker.CheckAsync();
 
-        _shell.Calls.Should().Equal(["allowPrerelease=True", $"configPath={shipped}", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", $"configPath={shipped}", "check"]);
     }
 
     // `dotnet run` inside Electron: no packaged app, so no app-update.yml to learn the repo from.
@@ -467,7 +469,7 @@ public class AppUpdateCheckerTests : IDisposable
         await Create().CheckAsync();
 
         _feed.UrlsRead.Should().BeEmpty();
-        _shell.Calls.Should().Equal(["allowPrerelease=True", "check"]);
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]);
     }
 
     // Inside Electron but unpackaged, electron-updater returns without firing one event. The check
@@ -529,14 +531,14 @@ public class AppUpdateCheckerTests : IDisposable
 
         _catalog.Channel = CatalogChannel.Stable;
         var stable = checker.CheckAsync();
-        _shell.Calls.Should().Equal(["allowPrerelease=True"], "the Stable check waits its turn");
+        _shell.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True"], "the Stable check waits its turn");
 
         _feed.Gate.SetResult();
         await Task.WhenAll(preview, stable);
 
         _shell.Calls.Should().Equal([
-            "allowPrerelease=True", $"configPath={PinnedPath}", "check",
-            "allowPrerelease=False", $"configPath={shipped}", "check"]);
+            "autoInstallOnAppQuit=False", "allowPrerelease=True", $"configPath={PinnedPath}", "check",
+            "autoInstallOnAppQuit=False", "allowPrerelease=False", $"configPath={shipped}", "check"]);
     }
 
     [Fact]
@@ -548,6 +550,35 @@ public class AppUpdateCheckerTests : IDisposable
 
         _log.Lines.Should().Contain(l => l.Contains("Preview"));
         _log.Lines.Should().NotContain(l => l.Contains("beta") || l.Contains("prerelease"));
+    }
+
+    // ----- an update installs only on "Restart and install" (#84) -----
+
+    // electron-updater defaults autoInstallOnAppQuit to true, so a downloaded update was installed
+    // silently when the window was closed. The updater keeps what it was last told, and the startup
+    // check is the first check, so sending it on every check turns it off before any download ends.
+    [Fact]
+    public async Task Install_on_quit_is_turned_off_before_every_check()
+    {
+        var checker = Create();
+
+        await checker.CheckAsync();
+        await checker.CheckAsync();
+
+        _shell.Calls.Should().Equal([
+            "autoInstallOnAppQuit=False", "allowPrerelease=False", "check",
+            "autoInstallOnAppQuit=False", "allowPrerelease=False", "check"]);
+    }
+
+    [Fact]
+    public async Task A_failure_to_turn_off_install_on_quit_is_logged_and_the_check_still_runs()
+    {
+        _shell.AutoInstallFailure = new InvalidOperationException("bridge gone");
+
+        await Create().CheckAsync();
+
+        _shell.Calls.Should().Equal(["allowPrerelease=False", "check"]);
+        _log.Lines.Should().Contain(l => l.Contains("Install-on-close could not be turned off (bridge gone)"));
     }
 
     private sealed class FakeFeed : IAppReleaseFeed

@@ -671,7 +671,7 @@ public class UpdatesPageTests : BunitContext
         page.WaitForAssertion(() => page.Find(Radio(CatalogChannel.Preview)).HasAttribute("checked").Should().BeTrue());
         // The switch previewed and applied the catalog itself; a second catalog check would only
         // repeat it. The app follows the same channel and checks on its own.
-        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["allowPrerelease=True", "check"]));
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]));
         _catalog.Checks.Should().Be(0);
         page.FindAll(".validation-error").Should().BeEmpty();
     }
@@ -981,7 +981,7 @@ public class UpdatesPageTests : BunitContext
         page.FindAll("button").Single(b => b.TextContent.Trim() == "Switch to Stable").Click();
 
         _catalog.Confirms.Should().Be(1);
-        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["allowPrerelease=False", "check"]));
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=False", "check"]));
         page.FindAll(".channel-switch-warning").Should().BeEmpty();
         page.Find(Radio(CatalogChannel.Stable)).HasAttribute("checked").Should().BeTrue();
     }
@@ -1169,7 +1169,7 @@ public class UpdatesPageTests : BunitContext
 
         page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
 
-        _appUpdater.Calls.Should().Equal(["allowPrerelease=True", "check"]);
+        _appUpdater.Calls.Should().Equal(["autoInstallOnAppQuit=False", "allowPrerelease=True", "check"]);
         _catalog.Checks.Should().Be(1);
     }
 

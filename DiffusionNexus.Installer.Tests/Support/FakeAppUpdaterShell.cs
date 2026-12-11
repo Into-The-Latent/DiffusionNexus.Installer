@@ -12,6 +12,15 @@ internal sealed class FakeAppUpdaterShell : IAppUpdaterShell
 
     public void SetAllowPrerelease(bool allow) => Calls.Add($"allowPrerelease={allow}");
 
+    /// <summary>When set, turning install-on-quit off throws this.</summary>
+    public Exception? AutoInstallFailure { get; set; }
+
+    public void SetAutoInstallOnAppQuit(bool install)
+    {
+        if (AutoInstallFailure is not null) throw AutoInstallFailure;
+        Calls.Add($"autoInstallOnAppQuit={install}");
+    }
+
     public Exception? ConfigPathFailure { get; set; }
 
     public Task SetUpdateConfigPathAsync(string path)

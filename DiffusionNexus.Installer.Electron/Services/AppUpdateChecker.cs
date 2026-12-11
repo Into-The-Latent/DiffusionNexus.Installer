@@ -79,6 +79,18 @@ public sealed class AppUpdateChecker(
             // effect when it starts.
             var channel = await catalog.ResolveChannelAsync().ConfigureAwait(false);
 
+            // An update is installed only on "Restart and install", never on close (issue #84).
+            // Sent on every check for the same reason as allowPrerelease below. A failure costs at
+            // most this session's install-on-close, never the check.
+            try
+            {
+                shell.SetAutoInstallOnAppQuit(false);
+            }
+            catch (Exception ex)
+            {
+                log.Append($"Install-on-close could not be turned off ({ex.Message}).");
+            }
+
             // Sent on every check. The updater lives in Electron's main process and keeps what it
             // was last told, so a switch back to Stable has to be said, not assumed.
             shell.SetAllowPrerelease(channel == CatalogChannel.Preview);
