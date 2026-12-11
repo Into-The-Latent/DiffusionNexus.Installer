@@ -1,7 +1,10 @@
 # Install history: design
 
-Date: 2026-12-11. Status: waiting for the owner's approval.
-Issue: Installer #51 ("Install history: keep every run's log and outcome in one place").
+Date: 2026-12-11. Status: approved by the owner on 2026-12-11.
+Issues: Installer #51 ("Install history: keep every run's log and outcome in one place"), SDK #108 (the
+SDK's part), Studio #25 (Studio's History tab, later).
+Plans: `docs/superpowers/plans/2026-12-11-install-history-installer.md` (this repo) and
+`docs/superpowers/plans/2026-12-11-install-history-sdk.md` (SDK repo).
 Mock-up: `assets/2026-12-11-install-history/mockups/install-history-v3.html` (open it in a browser; the
 five screens are clickable). Where this document and the mock-up disagree, this document wins; the
 differences are listed in section 11.
@@ -307,6 +310,8 @@ New, all additive. Names are fixed here; exact signatures are the builder's, wit
   - `InstallRunHeadline`: pure code. Takes the kind, the `InstallationResult` and the report rows;
     returns the headline text and the outcome. It is an exact move of the heading logic that lives in
     `InstallStage.razor` today (section 7.3), with the installer's modes mapped to kinds.
+  - `InstallRunText`: pure code for the other words a row shows: the kind's label, the badge, the
+    message of a running or cut-off run, the duration ("took 11 min") and the date ("Today, 14:32").
   - `InstallLogText`: the line format, the header and the footer.
   - `AddDiffusionNexusInstallHistory(this IServiceCollection, Action<InstallHistoryOptions>? = null)`:
     registers `IInstallHistory` as a singleton.
@@ -444,9 +449,9 @@ redirect hides a missing package.
 2. **SDK 2.7.0**: the version PR as the repo does it, then the tag `v2.7.0`, which publishes the
    packages.
 3. **Installer #51**: branch `feature/51-install-history` from `main` (it exists and holds this
-   document), one PR into `main` with sections 7.2 and 7.3. During development it builds against the
-   local SDK checkout, which must be on the SDK branch. The pin to 2.7.0 and the Release build without
-   the local SDK come last.
+   document), one PR into `main` with sections 7.2 and 7.3. The work starts once 2.7.0 is published
+   and begins with the pin to it: the branch's CI runs on every push and uses the packages, so
+   building against the local SDK checkout would leave it red until the end.
 4. **Issue #51's text** names the folder `%LocalAppData%\DiffusionNexus\Installer\history\` and saves
    only at the end. A comment on the issue points to this document and names what changed (section 11).
 5. **Studio issue**: filed now, built later.
