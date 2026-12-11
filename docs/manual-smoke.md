@@ -558,6 +558,13 @@ Call the installed version `A` and the test version `B` (next patch number).
    Stable. **Expect:** `B`. Then, in one session of the Preview copy, switch to Stable on
    `/updates` (the switch checks again by itself). **Expect:** the Stable check behaves as in step 2 (the
    updater was pointed back at its own config), not "no update" against `C` alone.
+10. Closing does not install (issue #84). With `B` downloaded and **Restart and install** showing,
+    close the window instead of pressing it, and start the app again. **Expect:** the app is still
+    `A`; `B` is offered again; it installs only on **Restart and install**.
+11. A switch drops the old channel's update (issue #84). On Preview with `B` ready, switch to
+    Stable on `/updates`. **Expect:** **Restart and install** and the top bar's **Update
+    Available** go; the log says "Channel switched: the B update is no longer offered."; after
+    closing and starting again the app is still `A`. Switching back to Preview offers `B` again.
 
 ## 9. Announcements banner
 
