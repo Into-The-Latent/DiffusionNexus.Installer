@@ -348,4 +348,134 @@ public class UpdaterLogTests
         // is that none of them is silent.
         raised.Should().BeGreaterThanOrEqualTo(7);
     }
+
+    // ----- a channel switch forgets the update downloaded on the old channel (#84) -----
+
+    [Fact]
+    public void Forget_download_hides_the_ready_update()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.ForgetDownload();
+
+        _log.UpdateReady.Should().BeFalse();
+        _log.UpdateAvailable.Should().BeFalse();
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _log.Version.Should().BeNull();
+        _log.Lines.Should().Contain("Channel switched: the 3.1.0 update is no longer offered.");
+    }
+
+    [Fact]
+    public void Forget_download_while_downloading_stops_offering_it()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkProgress(40);
+
+        _log.ForgetDownload();
+
+        _log.UpdateAvailable.Should().BeFalse();
+        _log.DownloadPercent.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_late_ready_for_the_forgotten_version_is_not_offered()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeFalse();
+        _log.Lines.Should().Contain("A download from the previous channel finished (3.1.0); it is not offered.");
+    }
+
+    [Fact]
+    public void A_late_progress_tick_for_the_forgotten_version_does_not_bring_it_back()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkProgress(90);
+
+        _log.UpdateAvailable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_same_version_found_again_on_the_new_channel_is_offered()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Forget_download_with_nothing_downloaded_changes_nothing()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        var lines = _log.Lines.Count;
+
+        _log.ForgetDownload();
+
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+        _log.Lines.Should().HaveCount(lines);
+    }
+
+    // Studio PR #2 review: electron-updater does not start a second download while one runs; a check on
+    // the new channel that finds another version gets the running download back. So the Preview
+    // download finishes after Stable found 3.0.16, and must not be offered.
+    [Fact]
+    public void A_stale_download_that_finishes_after_another_version_was_found_is_not_offered()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+        _log.MarkAvailable("3.0.16");
+
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeFalse();
+        _log.Version.Should().BeNull();
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _log.Lines.Should().Contain(l => l.Contains("(3.1.0)") && l.Contains("Check for updates again"));
+    }
+
+    [Fact]
+    public void After_the_stale_download_the_next_check_offers_the_new_channels_version()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+        _log.MarkAvailable("3.0.16");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.MarkAvailable("3.0.16");
+        _log.MarkUpdateReady("3.0.16");
+
+        _log.UpdateReady.Should().BeTrue();
+        _log.Version.Should().Be("3.0.16");
+    }
+
+    // Studio PR #2 review round 2: an overlapping check that fails sets Failed while the download keeps
+    // running. A channel switch then must still drop it, or its progress brings it back as Ready on Stable.
+    [Fact]
+    public void A_switch_after_a_failed_overlapping_check_still_drops_the_running_download()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkProgress(10);
+        _log.MarkFailed("503 from GitHub");
+
+        _log.ForgetDownload();
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+        _log.MarkProgress(50);
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeFalse();
+        _log.UpdateAvailable.Should().BeFalse();
+    }
 }

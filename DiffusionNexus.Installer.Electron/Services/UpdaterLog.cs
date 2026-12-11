@@ -49,6 +49,13 @@ public sealed class UpdaterLog
     // then moves that entry's time on instead of writing two more lines (#68); any other line ends it.
     private bool _lastIsUpToDate;
 
+    // The versions a check on the current channel found since the last channel switch; null until the
+    // first switch. After a switch only these may be offered: electron-updater runs one download at a
+    // time and hands a new check the running one, so a download that finishes may still be the old
+    // channel's. One set rather than one dropped version, because several switches can happen during
+    // one download (review rounds 1-3 of Studio PR #2 each found a sequence a single version missed).
+    private HashSet<string>? _foundSinceSwitch;
+
     /// <summary>Raised after every mutation. Handlers must marshal to their own sync context.</summary>
     public event Action? Changed;
 
@@ -91,6 +98,26 @@ public sealed class UpdaterLog
     }
 
     public void Append(string message) => Write(message, LineKind.New);
+
+    /// <summary>
+    /// The channel changed. From now on only a version a check on the new channel finds is offered
+    /// (<see cref="MarkAvailable"/> records it); a download from the old channel that finishes later is
+    /// ignored by <see cref="MarkUpdateReady"/>. An update already found is no longer offered.
+    /// </summary>
+    public void ForgetDownload()
+    {
+        _foundSinceSwitch = new HashSet<string>(StringComparer.Ordinal);
+
+        // Whenever an update was found, not only while Downloading or Ready: an overlapping check that
+        // failed sets Failed while the download runs on.
+        if (Version is null) return;
+
+        var dropped = Version;
+        Status = AppUpdateStatus.NotChecked;
+        Version = null;
+        DownloadPercent = null;
+        Append($"Channel switched: the {dropped} update is no longer offered.");
+    }
 
     private enum LineKind
     {
@@ -153,6 +180,10 @@ public sealed class UpdaterLog
         Version = version;
         DownloadPercent = null;
 
+        // A version this channel offers. The running download may still be another channel's: only its
+        // finish tells, by its version (MarkUpdateReady).
+        _foundSinceSwitch?.Add(version);
+
         // Set directly, not through Set: a newer release found after one already downloaded
         // replaces it, so Ready does not hold here.
         Status = AppUpdateStatus.Downloading;
@@ -162,6 +193,9 @@ public sealed class UpdaterLog
 
     public void MarkProgress(double percent)
     {
+        // After a switch with nothing found on this channel, a tick can only be the old channel's download.
+        if (Version is null && _foundSinceSwitch is not null) return;
+
         var whole = (int)Math.Round(percent, MidpointRounding.AwayFromZero);
         if (DownloadPercent == whole) return;
 
@@ -175,6 +209,29 @@ public sealed class UpdaterLog
 
     public void MarkUpdateReady(string? version = null)
     {
+        // After a switch, a finished download is offered only when a check on this channel found its
+        // version. Anything else is a download the old channel started.
+        var finished = version ?? Version;
+        if (_foundSinceSwitch is not null && (finished is null || !_foundSinceSwitch.Contains(finished)))
+        {
+            var stale = finished ?? "an update";
+
+            // electron-updater does not start a second download while one runs: a check on the new
+            // channel that found another version was handed the old download instead. So that version
+            // never started downloading, and saying "Downloading" would be a lie for ever.
+            if (Version is { } waiting)
+            {
+                Status = AppUpdateStatus.NotChecked;
+                Version = null;
+                DownloadPercent = null;
+                Append($"A download from the previous channel finished ({stale}); it is not offered. Check for updates again to download {waiting}.");
+                return;
+            }
+
+            Append($"A download from the previous channel finished ({stale}); it is not offered.");
+            return;
+        }
+
         Version = version ?? Version;
         Status = AppUpdateStatus.Ready;
         Append($"Update {Version} downloaded and ready to install.");
@@ -227,10 +284,11 @@ public sealed class UpdaterLog
 
     private void Set(AppUpdateStatus status)
     {
-        // A download on disk, or still running, stays on offer whatever a later check says:
-        // re-checking (a channel switch does it by itself) fires "checking" and "not available"
-        // while the update found earlier is still there, and neither the restart button nor
-        // "Update Available" may disappear under the user.
+        // A download on disk, or still running, stays on offer whatever a later check on the same
+        // channel says: re-checking fires "checking" and "not available" while the update found
+        // earlier is still there, and neither the restart button nor "Update Available" may
+        // disappear under the user. A channel switch is different: the old channel's update is not
+        // the new one's to offer, and ForgetDownload drops it before the switch's check runs.
         if (Status is not (AppUpdateStatus.Ready or AppUpdateStatus.Downloading)) Status = status;
         Changed?.Invoke();
     }

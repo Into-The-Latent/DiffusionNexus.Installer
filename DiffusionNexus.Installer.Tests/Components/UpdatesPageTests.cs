@@ -676,6 +676,25 @@ public class UpdatesPageTests : BunitContext
         page.FindAll(".validation-error").Should().BeEmpty();
     }
 
+    // #84: an update downloaded on Preview is not Stable's to offer. Before, "Restart and install"
+    // stayed after the switch and would have installed the Preview build.
+    [Fact]
+    public void Restart_and_install_disappears_after_a_channel_switch_forgets_the_download()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        var page = Render<UpdatesPage>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        page.WaitForAssertion(() => page.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == Button));
+    }
+
     [Fact]
     public void Disables_the_radios_when_the_environment_pins_the_channel()
     {

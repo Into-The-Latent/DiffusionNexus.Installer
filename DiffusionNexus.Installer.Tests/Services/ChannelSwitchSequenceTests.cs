@@ -1,0 +1,183 @@
+using DiffusionNexus.Installer.Electron.Services;
+using DiffusionNexus.Installer.SDK.Catalog.Packaging;
+using DiffusionNexus.Installer.Tests.Support;
+using FluentAssertions;
+using Xunit;
+
+namespace DiffusionNexus.Installer.Tests.Services;
+
+/// <summary>
+/// Whole switch sequences, from review round 3 of Studio PR #2 (issue #84 here): the real
+/// AppUpdateChecker with a shell that plays electron-updater's events. electron-updater runs one
+/// download at a time and hands a new check the running download, so "Restart and install" may only
+/// offer a version a check on the current channel found.
+/// </summary>
+public class ChannelSwitchSequenceTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"dn-switch-seq-{Guid.NewGuid():N}");
+    private readonly StubCatalogUpdateCoordinator _catalog = new();
+    private readonly UpdaterLog _log = new();
+    private readonly ScriptedShell _shell = new();
+
+    public ChannelSwitchSequenceTests()
+    {
+        Directory.CreateDirectory(_dir);
+        // A non-github config: TryParse returns null, so Preview never pins. Plain checks only.
+        var shipped = Path.Combine(_dir, "app-update.yml");
+        File.WriteAllText(shipped, "provider: generic\nurl: https://example.invalid\n");
+        _shell.UpdateConfigPath = shipped;
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private AppUpdateChecker Create() => new(_catalog, _shell, _log, new NoFeed(), Path.Combine(_dir, "pinned.yml"), TimeSpan.FromSeconds(5));
+
+    private async Task CheckOn(AppUpdateChecker checker, CatalogChannel channel, Action answer)
+    {
+        _catalog.Channel = channel;
+        _shell.Next = answer;
+        await checker.CheckAsync();
+    }
+
+    // Preview download P=3.1.0 runs through three switches; the middle Preview check fails.
+    [Fact]
+    public async Task Overwritten_dropped_version_offers_preview_build_on_stable_after_failed_middle_check()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        _log.MarkProgress(10);
+
+        // Stable finds 3.0.16; electron-updater hands back the running 3.1.0 download.
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkAvailable("3.0.16"); });
+        _log.MarkProgress(30);
+
+        // Back to Preview; that check fails (network blip, 5xx, or the 90 s limit).
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkFailed("net::ERR_CONNECTION_RESET"); });
+        _log.MarkProgress(60);
+
+        // Back to Stable; finds 3.0.16 again.
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkAvailable("3.0.16"); });
+        _log.MarkProgress(100);
+
+        // The Preview download finishes.
+        _log.MarkUpdateReady("3.1.0");
+
+        _catalog.Channel.Should().Be(CatalogChannel.Stable);
+        _log.UpdateReady.Should().BeFalse("3.1.0 is the Preview download; the user is on Stable. Lines: " + string.Join(" | ", _log.Lines));
+    }
+
+    // Same, the last Stable check fails too: nothing found on Stable at all, still Ready 3.1.0.
+    [Fact]
+    public async Task Overwritten_dropped_version_offers_preview_build_on_stable_when_both_later_checks_fail()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkAvailable("3.0.16"); });
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkFailed("boom"); });
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkFailed("boom"); });
+
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeFalse("Lines: " + string.Join(" | ", _log.Lines));
+    }
+
+    // No failure at all: a new pre-release 3.1.1 is published during the 3.1.0 download.
+    [Fact]
+    public async Task Overwritten_dropped_version_without_any_failure()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkAvailable("3.0.16"); });
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.1"); });
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkAvailable("3.0.16"); });
+
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeFalse("Lines: " + string.Join(" | ", _log.Lines));
+    }
+
+    // ---- What must keep working ----
+
+    [Fact]
+    public async Task Dead_download_then_switch_then_new_channel_version_is_offered()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        _log.MarkProgress(10);
+        _log.MarkFailed("download died");
+
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkAvailable("3.0.16"); });
+        _log.MarkProgress(10);
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        _log.MarkUpdateReady("3.0.16");
+
+        _log.UpdateReady.Should().BeTrue();
+        _log.Version.Should().Be("3.0.16");
+    }
+
+    [Fact]
+    public async Task Dead_download_then_switch_away_and_back_offers_it_again()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        _log.MarkFailed("download died");
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkUpToDate(); });
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        _log.MarkProgress(50);
+        _log.DownloadPercent.Should().Be(50);
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Check_failed_by_limit_then_switch()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { _log.MarkChecking(); _log.MarkAvailable("3.1.0"); });
+        _log.MarkCheckFailed("did not answer");
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        await CheckOn(checker, CatalogChannel.Stable, () => { _log.MarkChecking(); _log.MarkUpToDate(); });
+        _log.MarkUpdateReady("3.1.0");
+        _log.UpdateReady.Should().BeFalse();
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+    }
+
+    [Fact]
+    public async Task Not_installed_build_switch_is_quiet()
+    {
+        _shell.UpdateConfigPath = null;
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => { });
+        await CheckOn(checker, CatalogChannel.Stable, () => { });
+        _log.Status.Should().Be(AppUpdateStatus.NotInstalledBuild);
+        _log.Lines.Should().NotContain(l => l.Contains("no longer offered"));
+    }
+
+    private sealed class NoFeed : IAppReleaseFeed
+    {
+        public Task<string> ReadAsync(string url, CancellationToken ct = default) => throw new InvalidOperationException("not used");
+    }
+
+    private sealed class ScriptedShell : IAppUpdaterShell
+    {
+        public Action? Next { get; set; }
+        public bool IsAvailable => true;
+        public string? UpdateConfigPath { get; set; }
+        public void SetAllowPrerelease(bool allow) { }
+        public void SetAutoInstallOnAppQuit(bool install) { }
+        public Task SetUpdateConfigPathAsync(string path) => Task.CompletedTask;
+
+        public Task CheckForUpdatesAsync()
+        {
+            var answer = Next;
+            Next = null;
+            answer?.Invoke();
+            return Task.CompletedTask;
+        }
+    }
+}

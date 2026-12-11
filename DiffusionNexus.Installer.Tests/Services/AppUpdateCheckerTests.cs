@@ -581,6 +581,48 @@ public class AppUpdateCheckerTests : IDisposable
         _log.Lines.Should().Contain(l => l.Contains("Install-on-close could not be turned off (bridge gone)"));
     }
 
+    // ----- a channel switch forgets the update downloaded on the old channel (#84) -----
+
+    [Fact]
+    public async Task A_channel_switch_between_checks_forgets_the_download()
+    {
+        var checker = Create();
+        _catalog.Channel = CatalogChannel.Preview;
+        await checker.CheckAsync();
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+
+        _catalog.Channel = CatalogChannel.Stable;
+        await checker.CheckAsync();
+
+        _log.UpdateReady.Should().BeFalse();
+        _log.UpdateAvailable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_first_check_does_not_forget_a_download()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+
+        await Create().CheckAsync();
+
+        _log.UpdateReady.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_check_on_the_same_channel_keeps_the_download()
+    {
+        var checker = Create();
+        await checker.CheckAsync();
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+
+        await checker.CheckAsync();
+
+        _log.UpdateReady.Should().BeTrue();
+    }
+
     private sealed class FakeFeed : IAppReleaseFeed
     {
         public string[] Tags { get; set; } = [];
