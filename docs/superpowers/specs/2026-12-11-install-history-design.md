@@ -123,7 +123,9 @@ because rows carry actions.
   - At the right end of the row: "The newest 50 runs are kept."
 - **Rows**, newest first by start time. Each row shows:
   - Start date and time (local), the duration ("took 11 min", "stopped after 6 min" for a cancelled
-    run), and a small tag with the app's name.
+    run), and a small tag with the app's name. "Local" is the PC's time zone with its summer-time
+    rule, so a run from before a clock change shows the time the clock showed then, the same time its
+    log says.
   - The workload name and the kind of run: "Install", "Model download", "Update", "Added workloads".
   - The folder the user chose.
   - A coloured badge with the headline and, next to it, the run's message. The headline is the same
@@ -208,6 +210,14 @@ UTF-8 without BOM, indented, camelCase names, enums as strings.
 Rules for change:
 
 - A reader ignores fields it does not know. Adding a field never raises `schema`.
+- The two apps pin different SDK versions, so a reader meets enum names a newer SDK wrote (decided
+  while building, 2026-12-11). An unknown `kind` is listed with the label "Other". A report row with an
+  unknown category or outcome is kept. Only an unknown `outcome` of the run hides the record, because
+  the reader could not give it the right badge; a writer that adds an outcome raises `schema`.
+  A value's name is never changed once a release has written it.
+- A reader does not trust what a record contains: a record without an app, an app name, a workload name
+  or a target folder is skipped like an unparsable one. A record is known by its file name, whatever
+  its `id` field says.
 - `schema` is raised only when an older reader would misread a record. A reader skips records with a
   `schema` above its own; they do not appear in its list. They still count for the limit (6.5).
 - A record that cannot be parsed is skipped the same way and logged once.
