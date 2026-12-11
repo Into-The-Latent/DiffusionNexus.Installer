@@ -406,3 +406,109 @@ on your own.
 4. The final build and test summary lines.
 5. Commits (hash and subject) and the pushed branch.
 6. Open points and anything that did not go as the plan said.
+
+---
+
+## Review round 1 (2026-12-11): rulings and fix tasks
+
+A fresh review of PR #85 found no defect the change adds that a user is likely to hit, and three
+smaller points. Each was checked against the code. All three are fixed in this PR.
+
+| # | Finding | Ruling |
+|---|---|---|
+| 1 | A check that got no answer within the 90 s limit is still running inside electron-updater. After a channel switch, `checkForUpdates()` hands that running check back (`AppUpdater.js:253-260`, "already in progress") and starts none of its own. Its `update-available` then arrives during the new channel's turn, `MarkAvailable` adds the version to the new channel's set, and the old channel's build is offered. Existed before the PR. | Fix (Task 7). |
+| 2 | `UpdaterLog` is written from several threads with no lock on its state: ElectronNET 0.5.2 runs every event listener in its own `Task.Run`, and a check runs on yet another thread. `ForgetDownload` can interleave with `MarkUpdateReady`, and the new `HashSet` is not safe for that. | Fix (Task 8). |
+| 3 | ElectronNET's `AutoInstallOnAppQuit` setter discards the `Task` its emit returns, so the real shell never throws; the interface comment promises a throw. | Fix the comment only (Task 8). The public setter stays: it is the path that cannot break on a package bump, and with the bridge down no check or download gets through either. The catch in `CheckAsync` and its test stay, as the checker's contract towards any shell. |
+
+Rules from the top of this plan apply unchanged (branch, SDK, `-p:UseLocalSDK=false`, commit and
+push per task, attribution line, tool rules). These tasks change `UpdaterLog.cs` beyond Studio's
+copy on purpose; Studio is out of scope and the owner is told.
+
+### Task 7: An answer from a check that started before the switch is not offered
+
+**Files:**
+- Modify: `DiffusionNexus.Installer.Electron/Services/UpdaterLog.cs`
+- Test: `DiffusionNexus.Installer.Tests/Services/UpdaterLogTests.cs`,
+  `DiffusionNexus.Installer.Tests/Services/ChannelSwitchSequenceTests.cs`
+
+Decision: electron-updater emits `checking-for-update` only when it really starts a check
+(`AppUpdater.js:400-401`), never when it hands back a running one. So after a switch, an
+`update-available` counts for the new channel only once a `checking-for-update` has arrived since
+the switch.
+
+- New private field `_checkedSinceSwitch` (bool). `ForgetDownload` sets it false; `MarkChecking`
+  sets it true.
+- `MarkAvailable(version)`: when `_foundSinceSwitch is not null && !_checkedSinceSwitch`, the
+  answer belongs to a check the previous channel started. It does not touch `Version`, `Status`,
+  `DownloadPercent` or the set. It raises `CheckAnswered` (the turn must still end) and logs
+  `A check from the previous channel answered ({version}); it is not offered. Check for updates again.`
+- Nothing else changes: the download electron-updater starts for that version is then ignored by
+  the existing rules (`MarkProgress` with no version on offer, `MarkUpdateReady` with a version
+  not in the set).
+- No change before the first switch (`_foundSinceSwitch is null`).
+
+- [ ] **Step 1: Write the failing tests.**
+  - `UpdaterLogTests`: `An_answer_from_a_check_started_before_the_switch_is_not_offered`:
+    `MarkChecking()` (the old channel's check), `ForgetDownload()`, `MarkAvailable("3.1.0")`,
+    `MarkProgress(50)`, `MarkUpdateReady("3.1.0")`. Assert `UpdateAvailable` false at every point
+    after the switch, `UpdateReady` false at the end, `Version` null, a line containing
+    `A check from the previous channel answered (3.1.0)`, and that `CheckAnswered` was raised by
+    the `MarkAvailable`.
+  - `UpdaterLogTests`: `After_such_an_answer_a_real_check_on_the_new_channel_is_offered`: the same
+    start, then `MarkChecking()`, `MarkAvailable("3.1.0")`, `MarkUpdateReady("3.1.0")`. Assert
+    `UpdateReady` true.
+  - `ChannelSwitchSequenceTests`:
+    `A_check_given_up_on_then_a_switch_does_not_offer_the_old_channels_answer`: a Preview check
+    whose scripted answer is `MarkChecking()` only; then a Stable check whose scripted answer is
+    `MarkAvailable("3.1.0")` with **no** `MarkChecking()` (electron-updater handed the running
+    check back); then `MarkUpdateReady("3.1.0")`. Assert `UpdateReady` false and `UpdateAvailable`
+    false.
+- [ ] **Step 2: Run them, expect FAIL** on the assertions.
+- [ ] **Step 3: Implement.** Existing tests that call `MarkAvailable` after `ForgetDownload`
+  without a `MarkChecking()` in between describe a real check on the new channel, so they gain the
+  `MarkChecking()` call that a real check sends. Change nothing else in them, and list each one in
+  the report.
+- [ ] **Step 4: Run** `--filter "FullyQualifiedName~UpdaterLogTests|FullyQualifiedName~AppUpdateCheckerTests|FullyQualifiedName~ChannelSwitchSequenceTests|FullyQualifiedName~UpdatesPageTests"`,
+  expect PASS.
+- [ ] **Step 5: Commit and push.**
+  `fix(updater): review round 1 on #85 -- an answer from a check started before the switch is not offered (#84)`
+
+### Task 8: One lock for the updater state, and an honest comment on the setter
+
+**Files:**
+- Modify: `DiffusionNexus.Installer.Electron/Services/UpdaterLog.cs`
+- Modify: `DiffusionNexus.Installer.Electron/Services/IAppUpdaterShell.cs` (comments only)
+
+Decisions:
+
+- A second lock, `private readonly Lock _state = new();`, guards `Status`, `Version`,
+  `DownloadPercent`, `Error`, `_foundSinceSwitch` and `_checkedSinceSwitch`. `_gate` keeps
+  guarding the lines only.
+- Every method that writes any of those fields does its reading, deciding and writing inside
+  `lock (_state)`, and decides there which line it will log. It raises `CheckAnswered` and
+  `Changed` and calls `Append` / `Write` only **after** leaving the lock: no handler and no
+  console write ever runs under `_state`. That covers `ForgetDownload`, `Set` (so
+  `MarkUnavailable`, `MarkChecking`, `MarkUpToDate`, `MarkCheckFailed`), `MarkNotInstalledBuild`,
+  `MarkAvailable`, `MarkProgress`, `MarkUpdateReady`, `MarkFailed`, `MarkCheckFailed`.
+- The observable behaviour on one thread does not change: same state after each call, same lines
+  in the same order, `CheckAnswered` still before `Changed` wherever it is today. The existing
+  tests are the check for that; none of them may change in this task.
+- The property getters stay unlocked single reads, with one comment saying so.
+- No test for the race itself: it cannot be made deterministic without hooks in the product code.
+- Comments: the class remarks say the events "fire on Electron's socket thread". Correct that:
+  ElectronNET 0.5.2 runs each listener in a `Task.Run` of its own, so events can overlap each
+  other and a check, which is what `_state` is for. In `IAppUpdaterShell`, the summary of
+  `SetAutoInstallOnAppQuit` must no longer promise a throw: the real shell sends it as every
+  ElectronNET setter does, without waiting for the send, so a lost send is silent there; with the
+  bridge down no check or download gets through either; a shell that does throw costs the check
+  nothing because `AppUpdateChecker` catches it.
+
+- [ ] **Step 1: Implement** the lock and the comments.
+- [ ] **Step 2: Build and run the whole suite:**
+  `dotnet build DiffusionNexus.Installer.slnx -c Release -p:UseLocalSDK=false` (no new warnings),
+  `dotnet test DiffusionNexus.Installer.slnx -c Release --no-build -p:UseLocalSDK=false`
+  (0 failed, and no test file changed in this task).
+- [ ] **Step 3: Commit and push.**
+  `fix(updater): review round 1 on #85 -- one lock for the updater state, the setter's comment says what it does (#84)`
+
+No live run is needed for Tasks 7 and 8: neither changes what is sent to electron-updater.
