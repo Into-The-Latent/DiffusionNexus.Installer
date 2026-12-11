@@ -280,6 +280,7 @@
     {
         _channelError = null;
         _switchBusy = true;
+        var before = Catalog.Channel;
         try
         {
             try
@@ -301,7 +302,7 @@
                 return;
             }
 
-            await AfterSwitchAsync(channel);
+            await AfterSwitchAsync(channel, before);
         }
         finally
         {
@@ -315,6 +316,7 @@
 
         _channelError = null;
         _switchBusy = true;
+        var before = Catalog.Channel;
         try
         {
             try
@@ -326,7 +328,7 @@
                 _channelError = $"The channel could not be saved: {ex.Message}";
             }
 
-            await AfterSwitchAsync(pending.Target);
+            await AfterSwitchAsync(pending.Target, before);
         }
         finally
         {
@@ -339,7 +341,7 @@
     /// the channel where it was: either way the clicked radio is now wrong. A switch that took
     /// already did the catalog side, so only the app, which follows the same channel, is checked.
     /// </summary>
-    private async Task AfterSwitchAsync(CatalogChannel channel)
+    private async Task AfterSwitchAsync(CatalogChannel channel, CatalogChannel before)
     {
         if (Catalog.Channel != channel)
         {
@@ -352,8 +354,10 @@
         // (the startup check, or one from an earlier visit to this page), for up to its answer
         // limit, and until then "Restart and install" would offer the old channel's build on the
         // new channel (PR #85 review round 2). The check forgets again when its turn comes, which
-        // covers whatever the running check still finds.
-        Log.ForgetDownload();
+        // covers whatever the running check still finds. Only when the channel really changed: a
+        // click on the channel already in effect, or one the coordinator refused while that channel
+        // stayed, also ends up here, and must not drop an update that is this channel's (round 3).
+        if (before != channel) Log.ForgetDownload();
 
         await AppUpdates.CheckAsync();
     }

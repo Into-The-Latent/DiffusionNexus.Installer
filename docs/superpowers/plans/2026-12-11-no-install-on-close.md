@@ -525,3 +525,15 @@ the code and fixed inline (small edits, tests first).
 | 1 | The round-1 rule refused a stale "update available" but still accepted a stale "no update": after a switch, a check handed back from the old channel could make the page say "up to date" for a channel that was never asked. | Fixed: `MarkUpToDate` applies the same rule, ends the turn, leaves the status alone and logs "A check from the previous channel answered (no update available); it does not count for this channel. Check for updates again." A stale error is left as it is: it shows as a failed check, which already asks for a re-check. |
 | 2 | The rule trusts "checking" to be handled before the answer of the same check; ElectronNET does not promise that order. | Accepted, and said in the field's comment: the two events are a network round trip apart, and a swap costs one refused answer that "Check for updates" recovers. |
 | 3 | `ForgetDownload` ran only when the switch's check got its turn. Behind a check that still runs, "Restart and install" kept offering the old channel's build for up to the answer limit. | Fixed: `Home.razor` `AfterSwitchAsync` forgets at the switch, before it awaits the check. The checker still forgets on its turn, which covers what the running check finds in between. |
+
+---
+
+## Review round 3 (2026-12-11): rulings
+
+A third fresh review found nothing important and two nits. Both fixed inline. This was the last of
+the usual three rounds; the small fix commit of this round has not been reviewed.
+
+| # | Finding | Ruling |
+|---|---|---|
+| 1 | The page's forget at the switch (round 2) also ran when no switch happened: a click on the channel already in effect, or a second click the coordinator refused while that channel stayed. It dropped an update that belongs to the current channel until the following check found it again. | Fixed: `SetChannelAsync` and `ConfirmSwitchAsync` note the channel before the switch, and `AfterSwitchAsync` forgets only when it changed. Test `Choosing_the_channel_already_in_effect_keeps_the_ready_update` fails without it. |
+| 2 | Smoke steps 10 and 11 could not pass in the order written: step 5 had promoted `B` and step 6 installed it, so a switch to Stable found `B` again. | Fixed: both steps have their own setup, with a pre-release that is not promoted and the channel chosen on the page. |

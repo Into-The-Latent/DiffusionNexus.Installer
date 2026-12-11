@@ -725,6 +725,29 @@ public class UpdatesPageTests : BunitContext
         page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(3));
     }
 
+    // Review round 3 of PR #85: a click on the channel already in effect (a second click that the
+    // coordinator refuses lands the same way) is no switch, so this channel's update stays on offer.
+    [Fact]
+    public void Choosing_the_channel_already_in_effect_keeps_the_ready_update()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Stable;
+        var page = Render<UpdatesPage>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Check for updates").Click();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkAvailable("3.0.16");
+        _log.MarkUpdateReady("3.0.16");
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        // The check after the click has run, so everything the click does has happened.
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(2));
+        _log.UpdateReady.Should().BeTrue();
+        _log.Lines.Should().NotContain(l => l.Contains("no longer offered"));
+        page.WaitForAssertion(() => page.FindAll("button").Should().Contain(b => b.TextContent.Trim() == Button));
+    }
+
     [Fact]
     public void Disables_the_radios_when_the_environment_pins_the_channel()
     {

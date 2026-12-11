@@ -558,13 +558,18 @@ Call the installed version `A` and the test version `B` (next patch number).
    Stable. **Expect:** `B`. Then, in one session of the Preview copy, switch to Stable on
    `/updates` (the switch checks again by itself). **Expect:** the Stable check behaves as in step 2 (the
    updater was pointed back at its own config), not "no update" against `C` alone.
-10. Closing does not install (issue #84). With `B` downloaded and **Restart and install** showing,
-    close the window instead of pressing it, and start the app again. **Expect:** the app is still
-    `A`; `B` is offered again; it installs only on **Restart and install**.
-11. A switch drops the old channel's update (issue #84). On Preview with `B` ready, switch to
-    Stable on `/updates`. **Expect:** **Restart and install** and the top bar's **Update
-    Available** go; the log says "Channel switched: the B update is no longer offered."; after
-    closing and starting again the app is still `A`. Switching back to Preview offers `B` again.
+10. Closing does not install (issue #84). Steps 10 and 11 need their own setup, because step 5
+    promoted `B` and step 6 installed it: an installed copy and a pre-release newer than it that is
+    **not** promoted (publish a fresh one as in step 1), called `P` here. Launch without the
+    channel variable (it disables the radios), pick Preview on `/updates` and wait for **Restart
+    and install**. Close the window instead of pressing it, and start the app again. **Expect:**
+    the app is still the installed version; `P` is offered again; it installs only on **Restart
+    and install**.
+11. A switch drops the old channel's update (issue #84). Same setup, on Preview with `P` ready:
+    switch to Stable on `/updates`. **Expect:** **Restart and install** and the top bar's **Update
+    Available** go; the log says "Channel switched: the P update is no longer offered."; after
+    closing and starting again the app is still the installed version. Switching back to Preview
+    offers `P` again.
 
 ## 9. Announcements banner
 
