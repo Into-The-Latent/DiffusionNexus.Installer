@@ -13,7 +13,10 @@ public interface IAppUpdaterShell
 
     /// <summary>
     /// Whether a downloaded update installs when the app closes. The installer always turns it off: an
-    /// update installs only on "Restart and install" (issue #84). Throws when the value could not be sent.
+    /// update installs only on "Restart and install" (issue #84). The real shell sends it as every
+    /// ElectronNET setter does, without waiting for the send, so a lost send is silent there; with the
+    /// bridge down no check or download gets through either. A shell that does throw costs the check
+    /// nothing: <see cref="AppUpdateChecker"/> catches it and logs it.
     /// </summary>
     void SetAutoInstallOnAppQuit(bool install);
 
