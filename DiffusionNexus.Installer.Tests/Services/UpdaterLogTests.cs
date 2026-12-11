@@ -408,6 +408,7 @@ public class UpdaterLogTests
         _log.MarkUpdateReady("3.1.0");
         _log.ForgetDownload();
 
+        _log.MarkChecking();
         _log.MarkAvailable("3.1.0");
         _log.MarkUpdateReady("3.1.0");
 
@@ -435,6 +436,7 @@ public class UpdaterLogTests
     {
         _log.MarkAvailable("3.1.0");
         _log.ForgetDownload();
+        _log.MarkChecking();
         _log.MarkAvailable("3.0.16");
 
         _log.MarkUpdateReady("3.1.0");
@@ -450,6 +452,7 @@ public class UpdaterLogTests
     {
         _log.MarkAvailable("3.1.0");
         _log.ForgetDownload();
+        _log.MarkChecking();
         _log.MarkAvailable("3.0.16");
         _log.MarkUpdateReady("3.1.0");
 
@@ -477,5 +480,45 @@ public class UpdaterLogTests
 
         _log.UpdateReady.Should().BeFalse();
         _log.UpdateAvailable.Should().BeFalse();
+    }
+
+    // PR #85 review round 1: a check given up on after 90 s still runs inside electron-updater, and a
+    // check after the switch is handed that running one back without a "checking" of its own. Its
+    // answer is the old channel's, so it must not be offered on the new one.
+    [Fact]
+    public void An_answer_from_a_check_started_before_the_switch_is_not_offered()
+    {
+        _log.MarkChecking();
+        _log.ForgetDownload();
+        var answered = 0;
+        _log.CheckAnswered += () => answered++;
+
+        _log.MarkAvailable("3.1.0");
+        _log.UpdateAvailable.Should().BeFalse();
+        answered.Should().Be(1, "the turn of the check after the switch must still end");
+        _log.MarkProgress(50);
+        _log.UpdateAvailable.Should().BeFalse();
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateAvailable.Should().BeFalse();
+        _log.UpdateReady.Should().BeFalse();
+        _log.Version.Should().BeNull();
+        _log.Lines.Should().Contain(l => l.Contains("A check from the previous channel answered (3.1.0)"));
+    }
+
+    [Fact]
+    public void After_such_an_answer_a_real_check_on_the_new_channel_is_offered()
+    {
+        _log.MarkChecking();
+        _log.ForgetDownload();
+        _log.MarkAvailable("3.1.0");
+        _log.MarkProgress(50);
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.MarkChecking();
+        _log.MarkAvailable("3.1.0");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeTrue();
     }
 }

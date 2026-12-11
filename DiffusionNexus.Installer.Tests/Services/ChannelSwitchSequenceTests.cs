@@ -99,6 +99,22 @@ public class ChannelSwitchSequenceTests : IDisposable
         _log.UpdateReady.Should().BeFalse("Lines: " + string.Join(" | ", _log.Lines));
     }
 
+    // PR #85 review round 1: the Preview check gets no answer within the limit, so the checker lets go,
+    // but electron-updater runs it on. The Stable check is handed that running check back (no
+    // "checking" of its own), and the Preview answer arrives during Stable's turn.
+    [Fact]
+    public async Task A_check_given_up_on_then_a_switch_does_not_offer_the_old_channels_answer()
+    {
+        var checker = Create();
+        await CheckOn(checker, CatalogChannel.Preview, () => _log.MarkChecking());
+
+        await CheckOn(checker, CatalogChannel.Stable, () => _log.MarkAvailable("3.1.0"));
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.UpdateReady.Should().BeFalse("Lines: " + string.Join(" | ", _log.Lines));
+        _log.UpdateAvailable.Should().BeFalse();
+    }
+
     // ---- What must keep working ----
 
     [Fact]

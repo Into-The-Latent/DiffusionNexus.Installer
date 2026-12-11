@@ -56,6 +56,11 @@ public sealed class UpdaterLog
     // one download (review rounds 1-3 of Studio PR #2 each found a sequence a single version missed).
     private HashSet<string>? _foundSinceSwitch;
 
+    // Whether electron-updater started a check since the last channel switch. It emits "checking" only
+    // when it really starts one, never when it hands a new check the one still running (a check the
+    // checker gave up on after its limit runs on in Electron). Until then an answer is the old channel's.
+    private bool _checkedSinceSwitch;
+
     /// <summary>Raised after every mutation. Handlers must marshal to their own sync context.</summary>
     public event Action? Changed;
 
@@ -107,6 +112,7 @@ public sealed class UpdaterLog
     public void ForgetDownload()
     {
         _foundSinceSwitch = new HashSet<string>(StringComparer.Ordinal);
+        _checkedSinceSwitch = false;
 
         // Whenever an update was found, not only while Downloading or Ready: an overlapping check that
         // failed sets Failed while the download runs on.
@@ -161,6 +167,7 @@ public sealed class UpdaterLog
 
     public void MarkChecking()
     {
+        _checkedSinceSwitch = true;
         Set(AppUpdateStatus.Checking);
         Write("Checking for updates...", LineKind.Checking);
     }
@@ -177,6 +184,16 @@ public sealed class UpdaterLog
 
     public void MarkAvailable(string version)
     {
+        // After a switch, an answer before any "checking" belongs to a check the previous channel
+        // started (PR #85 review round 1). It still answers: the new channel's check is waiting for it.
+        // Its download is then ignored by MarkProgress and MarkUpdateReady, as nothing here records it.
+        if (_foundSinceSwitch is not null && !_checkedSinceSwitch)
+        {
+            CheckAnswered?.Invoke();
+            Append($"A check from the previous channel answered ({version}); it is not offered. Check for updates again.");
+            return;
+        }
+
         Version = version;
         DownloadPercent = null;
 
