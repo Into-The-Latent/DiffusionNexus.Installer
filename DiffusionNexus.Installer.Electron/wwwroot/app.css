@@ -2382,10 +2382,11 @@ a.choice-card:hover {
 }
 
 /* When, what, actions. The middle track may shrink below its longest word, or a deep folder path
-   would push the buttons out of the window. */
+   would push the buttons out of the window. The actions' width is fixed, with room for "Copied": a
+   column as wide as its content would grow when it appears and wrap the message beside it. */
 .history-row {
     display: grid;
-    grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+    grid-template-columns: 9.5rem minmax(0, 1fr) 23.5rem;
     gap: .4rem .9rem;
     align-items: center;
     padding: .9rem 1rem;
@@ -2487,16 +2488,13 @@ a.choice-card:hover {
     align-items: center;
     justify-content: flex-end;
     gap: .4rem;
-    /* Room for the four buttons and "Copied" in one line. */
-    max-width: 25rem;
 }
 
 .history-actions a {
     text-decoration: none;
 }
 
-/* "Copied" comes and goes, so it stands left of the buttons: after Copy log it would move Open folder
-   under the user's cursor. */
+/* "Copied" comes and goes. Left of all four, also of View, it moves none of them. */
 .history-actions .panel-hint {
     order: -1;
     margin: 0;

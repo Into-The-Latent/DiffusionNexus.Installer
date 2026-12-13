@@ -169,8 +169,8 @@ public class HistoryPageTests : BunitContext, IDisposable
     {
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Failed, Path.Combine(_folder, "gone")));
 
+        page.WaitForAssertion(() => Text(page, "row-reason").Should().Be("This folder does not exist."));
         page.Find("[data-role=row-open-folder]").HasAttribute("disabled").Should().BeTrue();
-        Text(page, "row-reason").Should().Be("This folder does not exist.");
     }
 
     [Fact]
@@ -225,6 +225,62 @@ public class HistoryPageTests : BunitContext, IDisposable
         page.Find("[data-role=row-open-folder]").HasAttribute("disabled").Should().BeTrue();
         page.FindAll(".validation-error").Should().BeEmpty();
         _actions.Verify(a => a.OpenFolder(It.IsAny<string>()), Times.Never);
+    }
+
+    /// <summary>The list gets its answers at once; from then on the folder takes until the gate opens.</summary>
+    private IRenderedComponent<History> PageWithFoldersThatGoSlow(ManualResetEventSlim gate, params IEnumerable<InstallRunEntry> entries)
+    {
+        var page = Page(entries);
+        _folderExists = _ => { gate.Wait(TimeSpan.FromSeconds(30)); return true; };
+        return page;
+    }
+
+    // A disk that has to wake up: nothing on screen used to change, and every further click opened a window.
+    [Fact]
+    public async Task A_folder_slow_to_answer_says_so_and_opens_once()
+    {
+        using var gate = new ManualResetEventSlim();
+        var page = PageWithFoldersThatGoSlow(gate, Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
+
+        var first = page.Find("[data-role=row-open-folder]").ClickAsync();
+        var second = page.Find("[data-role=row-open-folder]").ClickAsync();
+        page.WaitForAssertion(() => Text(page, "row-reason").Should().Be("Looking for the folder..."));
+        page.Find("[data-role=row-open-folder]").HasAttribute("disabled").Should().BeTrue();
+        gate.Set();
+        await Task.WhenAll(first, second);
+
+        _actions.Verify(a => a.OpenFolder(_folder), Times.Once);
+        page.WaitForAssertion(() => page.FindAll("[data-role=row-reason]").Should().BeEmpty());
+        page.Find("[data-role=row-open-folder]").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_folder_that_answers_after_the_page_was_left_is_not_opened()
+    {
+        using var gate = new ManualResetEventSlim();
+        var page = PageWithFoldersThatGoSlow(gate, Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
+
+        var click = page.Find("[data-role=row-open-folder]").ClickAsync();
+        await DisposeComponentsAsync();
+        gate.Set();
+        await click;
+
+        _actions.Verify(a => a.OpenFolder(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_folder_that_opens_late_leaves_another_rows_error_alone()
+    {
+        using var gate = new ManualResetEventSlim();
+        var page = PageWithFoldersThatGoSlow(gate,
+            Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder), Entry(Id(2), InstallerApp, InstallRunStatus.Completed, _folder));
+
+        var click = page.Find($"[data-id='{Id(1)}'] [data-role=row-open-folder]").ClickAsync();
+        await page.Find($"[data-id='{Id(2)}'] [data-role=row-open-log]").ClickAsync();
+        gate.Set();
+        await click;
+
+        page.Find($"[data-id='{Id(2)}'] .validation-error").TextContent.Should().Be("No log was saved for this run.");
     }
 
     [Fact]

@@ -14,27 +14,36 @@ public sealed class FolderAnswers
     /// </summary>
     private static readonly TimeSpan AnswerWait = TimeSpan.FromMilliseconds(200);
 
-    private readonly ConcurrentDictionary<string, bool> _answers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (int Question, bool Exists)> _answers = new(StringComparer.OrdinalIgnoreCase);
+    private int _questions;
 
     /// <summary>Whether the folder was there when last asked; null while it has not answered.</summary>
-    public bool? Exists(string folder) => _answers.TryGetValue(folder, out var exists) ? exists : null;
+    public bool? Exists(string folder) => _answers.TryGetValue(folder, out var answer) ? answer.Exists : null;
 
     /// <summary>
     /// Asks every folder again, one thread per drive or share, so one that does not answer holds up
-    /// only its own. An earlier answer stands until the new one is there.
+    /// only its own. An earlier answer stands until the new one is there, and an answer that took
+    /// longer than that of a later question is dropped: the later one knows more.
     /// </summary>
     /// <param name="exists">How a folder is asked.</param>
     /// <param name="answered">Raised off the caller's thread each time a drive or share is through.</param>
-    public Task AskAsync(IEnumerable<string> folders, Func<string, bool> exists, Action? answered = null) =>
-        Task.WhenAll(folders.Distinct(StringComparer.OrdinalIgnoreCase)
+    public Task AskAsync(IEnumerable<string> folders, Func<string, bool> exists, Action? answered = null)
+    {
+        var question = Interlocked.Increment(ref _questions);
+        return Task.WhenAll(folders.Distinct(StringComparer.OrdinalIgnoreCase)
             .GroupBy(Root, StringComparer.OrdinalIgnoreCase)
             .Select(group => Task.Factory.StartNew(
                 () =>
                 {
-                    foreach (var folder in group) _answers[folder] = exists(folder);
+                    foreach (var folder in group)
+                    {
+                        var answer = (question, exists(folder));
+                        _answers.AddOrUpdate(folder, answer, (_, known) => known.Question > question ? known : answer);
+                    }
                     answered?.Invoke();
                 },
                 CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
+    }
 
     /// <summary>As <see cref="AskAsync"/>, but waits only briefly: what takes longer is announced when it comes.</summary>
     /// <param name="late">Raised off the caller's thread, only for answers that came after this returned.</param>

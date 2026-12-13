@@ -7,14 +7,15 @@
 
 @* "Open log" and "Copy log" for one recorded run (#51), shared by the History list and the run's own
    page. The log is the history's file, read when asked for: it can be 20 MB. *@
+@if (_copied)
+{
+    @* Before the buttons, which stand at the right edge: after them it would move both under the cursor. *@
+    <span class="panel-hint">Copied</span>
+}
 <button type="button" class="btn-secondary btn-small" data-role="@(Role)-open-log" disabled="@(!HasLog)" @onclick="OpenLog">Open log</button>
 @if (Clipboard.IsAvailable)
 {
     <button type="button" class="btn-secondary btn-small" data-role="@(Role)-copy-log" disabled="@(!HasLog)" @onclick="CopyLog">Copy log</button>
-    @if (_copied)
-    {
-        <span class="panel-hint">Copied</span>
-    }
 }
 
 @code {

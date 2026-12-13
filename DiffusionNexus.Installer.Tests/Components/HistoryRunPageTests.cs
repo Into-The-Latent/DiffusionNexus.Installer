@@ -67,7 +67,8 @@ public class HistoryRunPageTests : BunitContext
         page.Find("[data-role=run-heading]").ClassList.Should().Contain("result-bad");
         Text(page, "run-summary").Should().Contain("ComfyUI - Krea 2 Turbo").And.Contain("Install")
             .And.Contain("8 Mar 2025").And.Contain("took 11 min");
-        Text(page, "run-facts").Should().Contain("could not download Python").And.Contain(@"Q:\nope (does not exist)")
+        page.WaitForAssertion(() => Text(page, "run-facts").Should().Contain(@"Q:\nope (does not exist)"));
+        Text(page, "run-facts").Should().Contain("could not download Python")
             .And.Contain("Catalog v8 (Stable, 51e1684)").And.Contain("Easy Workload Installer 3.0.16");
         page.Find("[data-role=run-log]").TextContent.Should().Be("first\nsecond\nthird");
         page.FindAll("[data-role=run-log-note]").Should().BeEmpty();
@@ -189,7 +190,8 @@ public class HistoryRunPageTests : BunitContext
 
         _actions.Verify(a => a.OpenFile($@"X:\history\{Id(1)}.log.txt"), Times.Once);
         _clipboard.Verify(c => c.SetTextAsync(log), Times.Once, "the whole log, not the lines on screen");
-        page.Markup.Should().Contain("Copied");
+        // Left of the buttons, which stand at the right edge: after them it would move both under the cursor.
+        page.Find(".panel-head-actions").Children.Select(c => c.TextContent).Should().Equal("Copied", "Open log", "Copy log");
     }
 
     [Fact]

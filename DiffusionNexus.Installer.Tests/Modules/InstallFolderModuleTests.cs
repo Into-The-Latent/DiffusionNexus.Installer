@@ -430,7 +430,9 @@ public class InstallFolderModuleTests
         using var gate = new ManualResetEventSlim();
         var module = await ModuleChecking(
             FolderCheck(_ => { gate.Wait(TimeSpan.FromSeconds(30)); return Fine; }),
-            checkLimit: TimeSpan.FromMilliseconds(50));
+            // Far apart: an answer that is there before the setter returns is not announced, and a busy
+            // machine can hold this thread up for the 50 ms the limit used to be.
+            answerWait: TimeSpan.Zero, checkLimit: TimeSpan.FromSeconds(1));
         var answered = Answered(module);
 
         module.TargetFolder = Nas;
