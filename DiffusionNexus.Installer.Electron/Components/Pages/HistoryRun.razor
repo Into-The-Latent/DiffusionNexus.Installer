@@ -1,5 +1,6 @@
 @page "/history/{Id}"
 @using System.Globalization
+@using DiffusionNexus.Installer.Core.Host
 @using DiffusionNexus.Installer.Electron.Components.Shared
 @using DiffusionNexus.Installer.SDK.Models.History
 @using DiffusionNexus.Installer.SDK.Services.History
@@ -33,7 +34,7 @@
                 <dd>@message</dd>
             }
             <dt>Install folder</dt>
-            <dd><code>@run.TargetFolder</code>@(Directory.Exists(run.TargetFolder) ? null : " (does not exist)")</dd>
+            <dd><code>@run.TargetFolder</code>@(_folders.Exists(run.TargetFolder) == false ? " (does not exist)" : null)</dd>
             @if (run.Catalog is { } catalog)
             {
                 <dt>Catalog</dt>
@@ -108,6 +109,10 @@
 
     [Parameter] public string Id { get; set; } = string.Empty;
 
+    /// <summary>How the folder is asked whether it is there. A parameter so a test can make it slow.</summary>
+    [Parameter] public Func<string, bool> FolderExists { get; set; } = Directory.Exists;
+
+    private readonly FolderAnswers _folders = new();
     private bool _loaded;
     private InstallRunEntry? _entry;
     private string? _log;
@@ -124,6 +129,7 @@
 
         var entry = await Runs.GetAsync(id);
         var log = entry is { HasLog: true } ? await Runs.ReadLogAsync(id) : null;
+        if (entry is not null) await _folders.AskBrieflyAsync([entry.Record.TargetFolder], FolderExists, () => _ = InvokeAsync(StateHasChanged));
 
         // Another run was asked for while this one was read.
         if (id != Id) return;

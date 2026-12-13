@@ -2487,14 +2487,18 @@ a.choice-card:hover {
     align-items: center;
     justify-content: flex-end;
     gap: .4rem;
-    max-width: 21rem;
+    /* Room for the four buttons and "Copied" in one line. */
+    max-width: 25rem;
 }
 
 .history-actions a {
     text-decoration: none;
 }
 
+/* "Copied" comes and goes, so it stands left of the buttons: after Copy log it would move Open folder
+   under the user's cursor. */
 .history-actions .panel-hint {
+    order: -1;
     margin: 0;
 }
 
@@ -2527,4 +2531,11 @@ a.choice-card:hover {
 .history-shell .install-log,
 .history-shell .report-scroll {
     max-height: 30rem;
+}
+
+/* Half of 1100px is narrower than the install screen's column: a path in a comment wraps here instead
+   of hiding the rest of the comment behind a sideways scroll. */
+.history-shell .report td:first-child,
+.history-shell .report td:last-child {
+    overflow-wrap: anywhere;
 }

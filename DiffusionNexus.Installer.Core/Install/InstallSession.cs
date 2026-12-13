@@ -375,7 +375,8 @@ public sealed class InstallSession : IInstallSession, IDisposable
         }
         catch (Exception)
         {
-            // The record keeps its log and shows as "Did not finish"; the run itself ends as it ended.
+            // The record keeps its log. It shows as "Running" until this app closes, then as "Did not
+            // finish"; the run itself ends as it ended.
         }
     }
 

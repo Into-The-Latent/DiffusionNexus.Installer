@@ -32,7 +32,14 @@ public class HistoryRunPageTests : BunitContext
         Services.AddSingleton(_clipboard.Object);
     }
 
-    private IRenderedComponent<HistoryRun> Page(string id) => Render<HistoryRun>(p => p.Add(x => x.Id, id));
+    private Func<string, bool> _folderExists = Directory.Exists;
+
+    private IRenderedComponent<HistoryRun> Page(string id)
+    {
+        var page = Render<HistoryRun>(p => p.Add(x => x.Id, id).Add(x => x.FolderExists, f => _folderExists(f)));
+        page.WaitForElement("[data-role=run-heading], [data-role=run-missing]");
+        return page;
+    }
 
     private IRenderedComponent<HistoryRun> Page(InstallRunEntry entry, string? log = null)
     {
@@ -84,6 +91,20 @@ public class HistoryRunPageTests : BunitContext
         var page = Page(Entry(Id(1), InstallerApp, status, MissingFolder), "line");
 
         page.Find("[data-role=run-heading]").ClassList.Should().BeEquivalentTo(expected is null ? Array.Empty<string>() : [expected]);
+    }
+
+    // As on the list: a computer that is off takes Windows about 21 seconds (#60).
+    [Fact]
+    public void A_folder_on_a_computer_that_is_off_does_not_hold_the_page_up()
+    {
+        using var gate = new ManualResetEventSlim();
+        _folderExists = _ => { gate.Wait(TimeSpan.FromSeconds(30)); return false; };
+
+        var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, @"\\nas\ai\ComfyUI"), "line");
+
+        Text(page, "run-facts").Should().Contain(@"\\nas\ai\ComfyUI").And.NotContain("does not exist");
+        gate.Set();
+        page.WaitForAssertion(() => Text(page, "run-facts").Should().Contain("(does not exist)"));
     }
 
     [Fact]
@@ -158,13 +179,13 @@ public class HistoryRunPageTests : BunitContext
     }
 
     [Fact]
-    public void Open_log_and_copy_log_act_on_the_saved_file()
+    public async Task Open_log_and_copy_log_act_on_the_saved_file()
     {
         var log = string.Join("\r\n", Enumerable.Range(1, 1500).Select(n => $"line {n}"));
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, MissingFolder), log);
 
-        page.Find("[data-role=run-open-log]").Click();
-        page.Find("[data-role=run-copy-log]").Click();
+        await page.Find("[data-role=run-open-log]").ClickAsync();
+        await page.Find("[data-role=run-copy-log]").ClickAsync();
 
         _actions.Verify(a => a.OpenFile($@"X:\history\{Id(1)}.log.txt"), Times.Once);
         _clipboard.Verify(c => c.SetTextAsync(log), Times.Once, "the whole log, not the lines on screen");
@@ -172,12 +193,12 @@ public class HistoryRunPageTests : BunitContext
     }
 
     [Fact]
-    public void A_failed_action_is_a_message_not_a_crash()
+    public async Task A_failed_action_is_a_message_not_a_crash()
     {
         _actions.Setup(a => a.OpenFile(It.IsAny<string>())).Throws(new InvalidOperationException("no viewer"));
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, MissingFolder), "line");
 
-        page.Find("[data-role=run-open-log]").Click();
+        await page.Find("[data-role=run-open-log]").ClickAsync();
 
         page.Find(".validation-error").TextContent.Should().Be("Could not open the log: no viewer");
         page.FindAll("[data-role=run-log]").Should().ContainSingle();
@@ -201,7 +222,7 @@ public class HistoryRunPageTests : BunitContext
 
         page.Render(p => p.Add(x => x.Id, Id(2)));
 
-        Text(page, "run-heading").Should().Be("Cancelled");
+        page.WaitForAssertion(() => Text(page, "run-heading").Should().Be("Cancelled"));
         Text(page, "run-log").Should().Be("the other log");
     }
 }

@@ -691,3 +691,4 @@ The records are in `%LocalAppData%\ITL-Shared\install-history\`: `<id>.json` and
 7. Delete the scratch folder of step 3 and reopen History. **Expect:** **Open folder** is greyed out, with "This folder does not exist."
 8. Replace a record's `.log.txt` with a 20 MB text file. Press **Copy log**, then **View**. **Expect:** the clipboard holds the whole text; the page shows the last 1,000 lines with the note above them, and stays responsive.
 9. Open History from the top bar while an install is running, then press **Back**. **Expect:** the running install is in the list as "Running"; Back leads to the install screen, still running.
+10. Close the app and change `targetFolder` in a record's `.json` to a folder on a computer that is off (`\\\\192.0.2.1\\ai` in the file). Start the app and open History. **Expect:** all rows at once, and the pills and **Back** work; after about 20 seconds **Open folder** of that row greys out, with "This folder does not exist."

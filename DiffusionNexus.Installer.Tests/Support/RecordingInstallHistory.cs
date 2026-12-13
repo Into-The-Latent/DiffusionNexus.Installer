@@ -16,18 +16,21 @@ internal sealed class RecordingInstallHistory : IInstallHistory
     public List<InstallRunEntry> Entries { get; } = [];
     public Dictionary<string, string> Logs { get; } = [];
 
-    /// <summary>Makes every writing call throw, as no SDK version should and one day might.</summary>
-    public bool ThrowEverywhere { get; init; }
+    /// <summary>Makes <see cref="Begin"/> throw, as no SDK version should and one day might: there is no run to write to.</summary>
+    public bool ThrowOnBegin { get; init; }
 
     /// <summary>Makes only <see cref="IInstallRun.AppendLog"/> throw: the run was begun, its log broke.</summary>
     public bool ThrowOnAppend { get; init; }
+
+    /// <summary>Makes only <see cref="IInstallRun.Complete"/> throw: the run was recorded, its end was not.</summary>
+    public bool ThrowOnComplete { get; init; }
 
     public int BeginCalls { get; private set; }
 
     public IInstallRun Begin(InstallRunStart start)
     {
         BeginCalls++;
-        if (ThrowEverywhere) throw new InvalidOperationException("history is broken");
+        if (ThrowOnBegin) throw new InvalidOperationException("history is broken");
 
         var run = new RecordedRun(this, $"20261211-130502Z-{(Runs.Count + 1).ToString("x8", CultureInfo.InvariantCulture)}", start);
         Runs.Add(run);
@@ -64,6 +67,7 @@ internal sealed class RecordingInstallHistory : IInstallHistory
         public void Complete(InstallRunEnd end)
         {
             CompleteCalls++;
+            if (owner.ThrowOnComplete) throw new InvalidOperationException("the record is broken");
             End = end;
         }
     }

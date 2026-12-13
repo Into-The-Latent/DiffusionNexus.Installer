@@ -252,7 +252,7 @@ public class InstallSessionHistoryTests
     [Fact]
     public async Task A_history_that_throws_never_stops_a_run_from_ending()
     {
-        var history = new RecordingInstallHistory { ThrowEverywhere = true };
+        var history = new RecordingInstallHistory { ThrowOnBegin = true };
         var session = new InstallSession(Orchestrator((_, log) =>
         {
             log.Report(Line("Cloning"));
@@ -268,6 +268,22 @@ public class InstallSessionHistoryTests
         session.HistoryRunId.Should().BeNull();
         changed.Should().BeGreaterThan(0);
         history.BeginCalls.Should().Be(1, "a history that refused the run once is not asked again at its end");
+    }
+
+    [Fact]
+    public async Task A_record_whose_end_cannot_be_stored_does_not_fail_the_run()
+    {
+        var history = new RecordingInstallHistory { ThrowOnComplete = true };
+        var session = new InstallSession(Orchestrator(InstallationResult.Success("done")).Object, history: history, app: App);
+        var endSeen = false;
+        session.Changed += () => endSeen |= session.Phase == InstallPhase.Completed;
+
+        // Awaited bare: an exception leaving StartAsync would take the install screen down.
+        await session.StartAsync(await PlanAsync());
+
+        history.Runs.Should().ContainSingle().Which.CompleteCalls.Should().Be(1);
+        session.Phase.Should().Be(InstallPhase.Completed);
+        endSeen.Should().BeTrue();
     }
 
     [Fact]

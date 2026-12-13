@@ -47,10 +47,14 @@ public class HistoryPageTests : BunitContext, IDisposable
         GC.SuppressFinalize(this);
     }
 
+    private Func<string, bool> _folderExists = Directory.Exists;
+
     private IRenderedComponent<History> Page(params IEnumerable<InstallRunEntry> entries)
     {
         _history.Entries.AddRange(entries);
-        return Render<History>();
+        var page = Render<History>(p => p.Add(x => x.FolderExists, f => _folderExists(f)));
+        page.WaitForElement("[data-role=history-row], [data-role=history-empty]");
+        return page;
     }
 
     private static string[] RowIds(IRenderedComponent<History> page) =>
@@ -125,19 +129,19 @@ public class HistoryPageTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void The_two_filter_groups_combine()
+    public async Task The_two_filter_groups_combine()
     {
         var page = Page(Seven());
 
-        page.Find("[data-role=pill-problems]").Click();
+        await page.Find("[data-role=pill-problems]").ClickAsync();
         RowIds(page).Should().Equal(Id(2), Id(3), Id(6));
         page.Find(AppPill(StudioApp)).TextContent.Trim().Should().Be("DiffusionNexus Studio 0");
 
-        page.Find(AppPill(StudioApp)).Click();
+        await page.Find(AppPill(StudioApp)).ClickAsync();
         RowIds(page).Should().BeEmpty();
         Text(page, "history-empty").Should().Be("No runs match these filters.");
 
-        page.Find("[data-role=pill-all]").Click();
+        await page.Find("[data-role=pill-all]").ClickAsync();
         RowIds(page).Should().Equal(Id(7));
         Text(page, "pill-all").Should().Be("All 1");
         page.Find(AppPill(StudioApp)).ClassList.Should().Contain("on");
@@ -170,14 +174,57 @@ public class HistoryPageTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void An_existing_folder_opens()
+    public async Task An_existing_folder_opens()
     {
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
 
         page.FindAll("[data-role=row-reason]").Should().BeEmpty();
-        page.Find("[data-role=row-open-folder]").Click();
+        await page.Find("[data-role=row-open-folder]").ClickAsync();
 
-        _actions.Verify(a => a.OpenFolder(_folder), Times.Once);
+        page.WaitForAssertion(() => _actions.Verify(a => a.OpenFolder(_folder), Times.Once));
+    }
+
+    // Windows takes about 21 seconds to give up on a computer that is off (#60). Asked while rendering, that
+    // froze the whole app; the other rows, and the folders on other drives, must not wait for it.
+    [Fact]
+    public async Task A_folder_on_a_computer_that_is_off_holds_nothing_up()
+    {
+        using var gate = new ManualResetEventSlim();
+        _folderExists = folder =>
+        {
+            if (folder.StartsWith(@"\\nas", StringComparison.Ordinal)) gate.Wait(TimeSpan.FromSeconds(30));
+            return false;
+        };
+
+        var page = Page(
+            Entry(Id(1), InstallerApp, InstallRunStatus.Completed, @"\\nas\ai\ComfyUI"),
+            Entry(Id(2), InstallerApp, InstallRunStatus.Completed, @"Q:\gone"));
+
+        page.WaitForAssertion(() => page.Find($"[data-id='{Id(2)}'] [data-role=row-reason]").TextContent.Should().Be("This folder does not exist."));
+        page.FindAll($"[data-id='{Id(1)}'] [data-role=row-reason]").Should().BeEmpty("it has not answered, which is not a no");
+        await page.Find("[data-role=pill-problems]").ClickAsync();
+        page.FindAll("[data-role=history-row]").Should().BeEmpty("the pills work while the folder is asked");
+        await page.Find("[data-role=pill-all]").ClickAsync();
+
+        gate.Set();
+
+        page.WaitForAssertion(() => page.Find($"[data-id='{Id(1)}'] [data-role=row-reason]").TextContent.Should().Be("This folder does not exist."));
+    }
+
+    // Explorer opens Documents for a folder that is not there, so the click asks once more.
+    [Fact]
+    public async Task A_folder_deleted_while_the_list_is_open_is_not_opened()
+    {
+        var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
+        page.FindAll("[data-role=row-reason]").Should().BeEmpty();
+        Directory.Delete(_folder);
+
+        await page.Find("[data-role=row-open-folder]").ClickAsync();
+
+        page.WaitForAssertion(() => Text(page, "row-reason").Should().Be("This folder does not exist."));
+        page.Find("[data-role=row-open-folder]").HasAttribute("disabled").Should().BeTrue();
+        page.FindAll(".validation-error").Should().BeEmpty();
+        _actions.Verify(a => a.OpenFolder(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -191,24 +238,24 @@ public class HistoryPageTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void Open_log_opens_the_saved_file()
+    public async Task Open_log_opens_the_saved_file()
     {
         _history.Logs[Id(1)] = "the log";
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
 
-        page.Find("[data-role=row-open-log]").Click();
+        await page.Find("[data-role=row-open-log]").ClickAsync();
 
         _actions.Verify(a => a.OpenFile($@"X:\history\{Id(1)}.log.txt"), Times.Once);
     }
 
     [Fact]
-    public void Copy_log_copies_the_saved_text_and_says_copied()
+    public async Task Copy_log_copies_the_saved_text_and_says_copied()
     {
         _history.Logs[Id(1)] = "the log";
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
         page.Markup.Should().NotContain("Copied");
 
-        page.Find("[data-role=row-copy-log]").Click();
+        await page.Find("[data-role=row-copy-log]").ClickAsync();
 
         _clipboard.Verify(c => c.SetTextAsync("the log"), Times.Once);
         page.Markup.Should().Contain("Copied");
@@ -218,11 +265,11 @@ public class HistoryPageTests : BunitContext, IDisposable
     [Theory]
     [InlineData("row-open-log")]
     [InlineData("row-copy-log")]
-    public void A_log_that_is_gone_by_the_time_of_the_click_is_a_message(string button)
+    public async Task A_log_that_is_gone_by_the_time_of_the_click_is_a_message(string button)
     {
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
 
-        page.Find($"[data-role={button}]").Click();
+        await page.Find($"[data-role={button}]").ClickAsync();
 
         page.Find(".validation-error").TextContent.Should().Be("No log was saved for this run.");
         _actions.Verify(a => a.OpenFile(It.IsAny<string>()), Times.Never);
@@ -241,32 +288,32 @@ public class HistoryPageTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void A_failed_action_is_a_message_in_its_row_not_a_crash()
+    public async Task A_failed_action_is_a_message_in_its_row_not_a_crash()
     {
         _history.Logs[Id(2)] = "the log";
         _actions.Setup(a => a.OpenFile(It.IsAny<string>())).Throws(new InvalidOperationException("no viewer"));
         var page = Page(Seven(_folder));
 
-        page.Find($"[data-id='{Id(2)}'] [data-role=row-open-log]").Click();
+        await page.Find($"[data-id='{Id(2)}'] [data-role=row-open-log]").ClickAsync();
 
         page.FindAll(".validation-error").Should().ContainSingle();
         page.Find($"[data-id='{Id(2)}'] .validation-error").TextContent.Should().Be("Could not open the log: no viewer");
         RowIds(page).Should().HaveCount(7);
 
         // The next action's outcome replaces it: an old error must not sit beside a button that worked.
-        page.Find($"[data-id='{Id(1)}'] [data-role=row-open-folder]").Click();
-        page.FindAll(".validation-error").Should().BeEmpty();
+        await page.Find($"[data-id='{Id(1)}'] [data-role=row-open-folder]").ClickAsync();
+        page.WaitForAssertion(() => page.FindAll(".validation-error").Should().BeEmpty());
     }
 
     [Fact]
-    public void A_folder_that_cannot_be_opened_is_a_message_too()
+    public async Task A_folder_that_cannot_be_opened_is_a_message_too()
     {
         _actions.Setup(a => a.OpenFolder(It.IsAny<string>())).Throws(new InvalidOperationException("blocked"));
         var page = Page(Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
 
-        page.Find("[data-role=row-open-folder]").Click();
+        await page.Find("[data-role=row-open-folder]").ClickAsync();
 
-        page.Find(".validation-error").TextContent.Should().Be("Could not open the folder: blocked");
+        page.WaitForAssertion(() => page.Find(".validation-error").TextContent.Should().Be("Could not open the folder: blocked"));
     }
 
     [Fact]
@@ -301,11 +348,11 @@ public class HistoryPageTests : BunitContext, IDisposable
 
     // A chosen app whose last run was pruned: the SDK answers with "All apps", and the page must follow it.
     [Fact]
-    public void A_chosen_app_that_left_the_history_falls_back_to_all_apps()
+    public async Task A_chosen_app_that_left_the_history_falls_back_to_all_apps()
     {
         _session.SetupGet(s => s.Phase).Returns(InstallPhase.Running);
         var page = Page([.. Seven(), Entry(Id(8), "Third App", InstallRunStatus.Completed, _folder)]);
-        page.Find(AppPill(StudioApp)).Click();
+        await page.Find(AppPill(StudioApp)).ClickAsync();
         RowIds(page).Should().Equal(Id(7));
 
         _history.Entries.RemoveAll(e => e.Record.App.Name == StudioApp);

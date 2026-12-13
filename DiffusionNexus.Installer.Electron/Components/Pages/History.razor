@@ -49,8 +49,8 @@
         @foreach (var entry in view.Rows)
         {
             var run = entry.Record;
-            // Asked on every render, not once: the folder can go while the screen is open.
-            var folderExists = Directory.Exists(run.TargetFolder);
+            // Not answered yet is not a no: the button stays, and asks again before it opens anything.
+            var folderGone = _folders.Exists(run.TargetFolder) == false;
 
             <div class="history-row" data-role="history-row" data-id="@run.Id" @key="run.Id">
                 <div class="history-when">
@@ -69,12 +69,12 @@
                 <div class="history-actions">
                     <a class="btn-primary btn-small" data-role="row-view" href="/history/@run.Id">View</a>
                     <RunLogActions RunId="@run.Id" HasLog="@entry.HasLog" Role="row" Finished="error => _error = Failure(run.Id, error)" />
-                    <button type="button" class="btn-secondary btn-small" data-role="row-open-folder" disabled="@(!folderExists)" @onclick="() => OpenFolder(run)">Open folder</button>
+                    <button type="button" class="btn-secondary btn-small" data-role="row-open-folder" disabled="@folderGone" @onclick="() => OpenFolder(run)">Open folder</button>
                     @if (!entry.HasLog)
                     {
                         <span class="history-reason" data-role="row-reason">@RunLogActions.NoLog</span>
                     }
-                    @if (!folderExists)
+                    @if (folderGone)
                     {
                         <span class="history-reason" data-role="row-reason">This folder does not exist.</span>
                     }
@@ -90,6 +90,11 @@
 </div>
 
 @code {
+    /// <summary>How a folder is asked whether it is there. A parameter so a test can make it slow.</summary>
+    [Parameter] public Func<string, bool> FolderExists { get; set; } = Directory.Exists;
+
+    private readonly FolderAnswers _folders = new();
+
     // Null until the first read is through, so the screen never says "nothing" before it has looked.
     private IReadOnlyList<InstallRunEntry>? _entries;
     private bool _problemsOnly;
@@ -110,6 +115,8 @@
         var read = ++_reads;
         var entries = await Runs.ListAsync();
 
+        await _folders.AskBrieflyAsync(entries.Select(e => e.Record.TargetFolder), FolderExists, () => _ = InvokeAsync(StateHasChanged));
+
         // A read begun later knows more; the slower, older one must not put its list back.
         if (read != _reads) return;
         _entries = entries;
@@ -127,12 +134,15 @@
         StateHasChanged();
     });
 
-    private void OpenFolder(InstallRunRecord run)
+    private async Task OpenFolder(InstallRunRecord run)
     {
         string? error = null;
         try
         {
-            Actions.OpenFolder(run.TargetFolder);
+            // Asked again: it may have gone since the list was read, and Explorer opens another folder
+            // for one that is not there. Gone, the row says so.
+            await _folders.AskAsync([run.TargetFolder], FolderExists);
+            if (_folders.Exists(run.TargetFolder) == true) Actions.OpenFolder(run.TargetFolder);
         }
         catch (Exception ex)
         {
