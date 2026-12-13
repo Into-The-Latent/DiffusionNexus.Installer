@@ -393,7 +393,8 @@ do not Release it). A Release build, no `DIFFUSIONNEXUS_CATALOG_CHANNEL`, no cat
 
 1. Follow Preview and apply its update, so the Catalog row on `/updates` reads "vP (Preview)".
 2. Pick **Stable**. **Expect:** "Checking the catalog…" with the radios greyed (it compares two local
-   folders, so it may flash by), then under the
+   folders and, when Stable's lacks or changes something, asks for Stable's manifest: usually a moment,
+   on a bad connection up to the manifest timeout), then under the
    radios: "Stable is at vS. Switching removes **<name>** and changes N workflows. Software you
    have already installed is not affected." (only the parts that apply), the change list below
    it, and **Switch to Stable** / **Keep Preview**. The Stable dot is set, both radios and Check
@@ -401,13 +402,24 @@ do not Release it). A Release build, no `DIFFUSIONNEXUS_CATALOG_CHANNEL`, no cat
    above." `%LocalAppData%\DiffusionNexus\user_settings.json` still says Preview.
 3. Press **Keep Preview**. **Expect:** the warning goes, the Preview dot comes back, the radios
    work again, and the settings file and Catalog row are unchanged.
-   The version and the list describe what `catalog-stable\` holds, not Stable's release.
+   Under Removed and Updated the list names what `catalog-stable\` lacks or has in another version or
+   with other content, and Stable's release does not bring back, as the release has it; the version is
+   the release's (#86, step 4a). Under Added it names what `catalog-stable\` holds and Preview does not.
+   Offline the version and the whole list describe `catalog-stable\` alone.
 4. Pick Stable again and press **Switch to Stable**. **Expect:** the settings file says Stable, no
    download, and `%LocalAppData%\ITL-Shared\format-1\catalog-stable\` unchanged. The Catalog row reads
    "vS (Stable)", then "The catalog is up to date.", or "Catalog vR is available on Stable." with
    **Apply catalog update** when Stable's release is newer and changes an installer workload.
    `catalog-preview\` beside it still holds vP. A workload the warning named as removed is gone from
    the gallery; a copy of it you installed earlier is untouched on disk.
+4a. A Stable folder behind its release (#86). Follow Preview with `catalog-stable\` one release behind:
+   switch to Preview before an editor **Release**, apply Preview's update, then Release, so that Stable's
+   release has what Preview has and `catalog-stable\` does not. Pick **Stable**. **Expect:** no question
+   about the workloads and workflows the Release added: the switch happens at once, the Catalog row
+   reads the old "vS (Stable)", and "Catalog vR is available on Stable." lists them under Added with
+   **Apply catalog update** (or they are applied when "Apply catalog updates automatically" is on).
+   Nothing was downloaded by the switch itself. Only an entry that Stable's release lacks too, or has
+   other than Preview has it, still asks, and then the question says "Stable is at vR."
 5. Disconnect the network and pick Preview. **Expect:** a warning if the switch removes or changes
    something (it needs no network; additions alone ask nothing); answer **Switch to Preview**. Then
    "The catalog check failed: …", and the Catalog row
