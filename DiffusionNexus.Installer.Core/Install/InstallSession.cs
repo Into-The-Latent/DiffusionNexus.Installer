@@ -2,8 +2,10 @@ using DiffusionNexus.Installer.Core.Content;
 using DiffusionNexus.Installer.Core.Modules;
 using DiffusionNexus.Installer.Core.Updates;
 using DiffusionNexus.Installer.Core.Wizard;
+using DiffusionNexus.Installer.SDK.Models.History;
 using DiffusionNexus.Installer.SDK.Models.Installation;
 using DiffusionNexus.Installer.SDK.Services;
+using DiffusionNexus.Installer.SDK.Services.History;
 using SdkLogLevel = DiffusionNexus.Installer.SDK.Models.Enums.LogLevel;
 
 namespace DiffusionNexus.Installer.Core.Install;
@@ -23,6 +25,8 @@ public sealed class InstallSession : IInstallSession, IDisposable
     private readonly IInstallationOrchestrator _orchestrator;
     private readonly TimeSpan _flushInterval;
     private readonly ICatalogProvenance? _catalog;
+    private readonly IInstallHistory? _history;
+    private readonly InstallRunApp? _app;
     private readonly Lock _gate = new();
     private readonly Queue<InstallLogLine> _log = new();
     private readonly List<InstallReportEntry> _reportRows = [];
@@ -35,15 +39,27 @@ public sealed class InstallSession : IInstallSession, IDisposable
     // The current run's catalog row (spec 7.2), kept so the finished report cannot drop it.
     private InstallReportEntry? _catalogRow;
 
+    // The current run's record in the install history (#51), null while it has none. Volatile, as is
+    // the flag: the pipeline's threads read them for every log line.
+    private volatile IInstallRun? _record;
+    private volatile bool _recordTakesLines;
+    private bool _recordTried;
+
     /// <param name="catalog">
     /// Reads the catalog line for a plan whose selection did not capture one. Null, and a plan
     /// without one records no catalog line.
     /// </param>
-    public InstallSession(IInstallationOrchestrator orchestrator, TimeSpan? flushInterval = null, ICatalogProvenance? catalog = null)
+    /// <param name="history">Where every run is recorded (#51). Null: nothing is recorded.</param>
+    /// <param name="app">This app, as the history names it. Null: nothing is recorded.</param>
+    public InstallSession(
+        IInstallationOrchestrator orchestrator, TimeSpan? flushInterval = null, ICatalogProvenance? catalog = null,
+        IInstallHistory? history = null, InstallRunApp? app = null)
     {
         _orchestrator = orchestrator;
         _flushInterval = flushInterval ?? DefaultFlushInterval;
         _catalog = catalog;
+        _history = history;
+        _app = app;
         _flushTimer = new Timer(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -55,6 +71,9 @@ public sealed class InstallSession : IInstallSession, IDisposable
 
     /// <inheritdoc/>
     public string? LogFilePath { get; private set; }
+
+    /// <inheritdoc/>
+    public string? HistoryRunId { get; private set; }
 
     /// <inheritdoc/>
     public InstallLogSnapshot SnapshotLog()
@@ -122,6 +141,10 @@ public sealed class InstallSession : IInstallSession, IDisposable
             Progress = null;
             CurrentDownload = null;
             LogFilePath = null;
+            HistoryRunId = null;
+            _record = null;
+            _recordTakesLines = false;
+            _recordTried = false;
             _truncatedLogLines = 0;
             _log.Clear();
             _reportRows.Clear();
@@ -130,6 +153,7 @@ public sealed class InstallSession : IInstallSession, IDisposable
 
         // What the run ended as. Set on Phase only at the very end: see the finally.
         var ended = InstallPhase.Failed;
+        var startedAt = DateTimeOffset.Now;
 
         try
         {
@@ -155,6 +179,10 @@ public sealed class InstallSession : IInstallSession, IDisposable
             // that reaches the orchestrator directly -- can watch the report fill.
             var options = plan.ToOptions() with { OnReportRow = OnReportRow };
             var targetDirectory = plan.Selection.TargetFolder;
+
+            // After ToOptions, which can still set the folder the record names, and before the
+            // pipeline's first line.
+            BeginRecord(plan, startedAt);
 
             var result = await _orchestrator.InstallAsync(
                 plan.Selection.Workload,
@@ -211,7 +239,10 @@ public sealed class InstallSession : IInstallSession, IDisposable
             {
                 // After the outcome is known -- the file header names it -- and before the final
                 // notification, so the "Log saved to" line is in the last render.
-                WriteLogFile(plan, ended);
+                var outcome = Result is null ? ended.ToString() : $"{ended}: {Result.Message}";
+                WriteLogFile(plan, outcome);
+                // After the file, so the record's log has the "Log saved to" line too.
+                CompleteRecord(plan, startedAt, ended, outcome);
             }
             finally
             {
@@ -264,17 +295,101 @@ public sealed class InstallSession : IInstallSession, IDisposable
     }
 
     /// <summary>
+    /// Starts the run's record in the install history and hands it the lines logged so far, so its
+    /// log begins where the screen's does. Guarded although the SDK promises not to throw: nothing
+    /// about the history may change how a run goes or ends. Tried once per run.
+    /// </summary>
+    private void BeginRecord(WizardPlan plan, DateTimeOffset startedAt)
+    {
+        if (_history is null || _app is null || _recordTried) return;
+        _recordTried = true;
+
+        try
+        {
+            var selection = plan.Selection;
+            var record = _history.Begin(new InstallRunStart
+            {
+                App = _app,
+                Kind = InstallRunKinds.From(selection),
+                WorkloadName = selection.Workload.Name,
+                // Only one catalog workload has an id worth keeping: a merged or an update run works
+                // on an object made for it, whose Guid is random.
+                WorkloadId = selection.IsMultiple || selection.Mode == WizardMode.UpdateExisting ? null : selection.Workload.Id,
+                SoftwareType = selection.Workload.Repository.Type.ToString(),
+                TargetFolder = selection.TargetFolder,
+                StartedAt = startedAt,
+                Catalog = _catalogRow?.PlannedOperation,
+            });
+
+            _record = record;
+            HistoryRunId = record.Id;
+            _recordTakesLines = true;
+            foreach (var line in LogLines) HandToRecord(line);
+        }
+        catch (Exception)
+        {
+            // No record; the run goes on.
+        }
+    }
+
+    private void HandToRecord(InstallLogLine line)
+    {
+        if (!_recordTakesLines) return;
+
+        try
+        {
+            _record?.AppendLog(line.Timestamp, line.Level, line.Message);
+        }
+        catch (Exception)
+        {
+            _recordTakesLines = false;
+        }
+    }
+
+    /// <summary>
+    /// Stores how the run ended, with the heading the install screen shows for it. A run that failed
+    /// before its record was begun (a module that threw while the options were built) gets one now.
+    /// Never throws: the phase must leave Running after this.
+    /// </summary>
+    private void CompleteRecord(WizardPlan plan, DateTimeOffset startedAt, InstallPhase ended, string outcome)
+    {
+        BeginRecord(plan, startedAt);
+
+        try
+        {
+            if (_record is not { } record) return;
+
+            var result = Result ?? InstallationResult.Failure(ended.ToString());
+            var rows = ReportRows;
+            var verdict = InstallRunHeadline.For(InstallRunKinds.From(plan.Selection), result, rows);
+            record.Complete(new InstallRunEnd
+            {
+                Outcome = verdict.Outcome,
+                Headline = verdict.Headline,
+                Message = result.Message,
+                OutcomeText = outcome,
+                EndedAt = DateTimeOffset.Now,
+                RepositoryPath = result.RepositoryPath,
+                Report = rows,
+            });
+        }
+        catch (Exception)
+        {
+            // The record keeps its log and shows as "Did not finish"; the run itself ends as it ended.
+        }
+    }
+
+    /// <summary>
     /// What the 1.x wizard did when a run ended: the whole log into a timestamped file in the
     /// install folder (see <see cref="LogFolder"/>), so a user can find and send it without the
     /// installer still being open (issue #14). Nowhere to write it -- the folder never got created -- means no file, never a
     /// failed run; InstallLogFile.TryWrite owns that rule.
     /// </summary>
-    private void WriteLogFile(WizardPlan plan, InstallPhase ended)
+    private void WriteLogFile(WizardPlan plan, string outcome)
     {
         var now = DateTimeOffset.Now;
         var (lines, truncated) = SnapshotLog();
 
-        var outcome = Result is null ? ended.ToString() : $"{ended}: {Result.Message}";
         var text = InstallLogFile.Compose(
             plan.Selection.Workload.Name, plan.Selection.TargetFolder, outcome, now, lines, truncated);
 
@@ -363,7 +478,11 @@ public sealed class InstallSession : IInstallSession, IDisposable
         MarkDirty();
     }
 
-    /// <summary>The one place lines enter the buffer, so the bound and the dropped-line count never diverge.</summary>
+    /// <summary>
+    /// The one place lines enter the buffer, so the bound and the dropped-line count never diverge, and
+    /// the one place the history gets them from. The history writes to disk, so it is called outside the
+    /// lock the screen's renders wait for.
+    /// </summary>
     private void Append(InstallLogLine line)
     {
         lock (_gate)
@@ -375,6 +494,8 @@ public sealed class InstallSession : IInstallSession, IDisposable
                 _truncatedLogLines++;
             }
         }
+
+        HandToRecord(line);
     }
 
     private void OnStep(InstallationProgress progress)

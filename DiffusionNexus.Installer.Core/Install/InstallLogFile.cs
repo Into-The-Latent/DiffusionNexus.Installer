@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using DiffusionNexus.Installer.SDK.Services.History;
 
 namespace DiffusionNexus.Installer.Core.Install;
 
@@ -84,6 +85,6 @@ public static class InstallLogFile
             sb.AppendLine($"[{truncatedLines} earlier lines truncated: the installer keeps the newest {InstallSession.MaxLogLines}]");
 
         foreach (var line in lines)
-            sb.AppendLine($"[{line.Timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)}] [{line.Level}] {line.Message}");
+            sb.AppendLine(InstallLogText.Line(line.Timestamp, line.Level, line.Message));
     }
 }

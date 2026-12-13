@@ -6,7 +6,9 @@ using DiffusionNexus.Installer.Core.Updates;
 using DiffusionNexus.Installer.Core.Wizard;
 using DiffusionNexus.Installer.SDK.Catalog;
 using DiffusionNexus.Installer.SDK.Catalog.Updates;
+using DiffusionNexus.Installer.SDK.Models.History;
 using DiffusionNexus.Installer.SDK.Services;
+using DiffusionNexus.Installer.SDK.Services.History;
 using DiffusionNexus.Installer.SDK.Services.Installation.Utilities;
 using DiffusionNexus.Installer.SDK.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,9 +42,13 @@ public static class CoreServiceCollectionExtensions
         // The catalog line every install records (spec 7.2). The wizard reads it when it reads the
         // workload; the session reads it at start for a plan that did not.
         services.AddSingleton<ICatalogProvenance, CatalogProvenance>();
+        // The history is the host's to register: a container without one (the DI test runs a real
+        // session) records nothing.
         services.AddSingleton<IInstallSession>(sp => new InstallSession(
             sp.GetRequiredService<IInstallationOrchestrator>(),
-            catalog: sp.GetRequiredService<ICatalogProvenance>()));
+            catalog: sp.GetRequiredService<ICatalogProvenance>(),
+            history: sp.GetService<IInstallHistory>(),
+            app: sp.GetService<InstallRunApp>()));
         services.AddSingleton<IModelPreflight, ModelPreflight>();
 
         // The one writer of CatalogOptions.Channel. Explicit factory so the env-var reader is a
