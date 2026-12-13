@@ -2,7 +2,9 @@ using DiffusionNexus.Installer.Core;
 using DiffusionNexus.Installer.Electron.Endpoints;
 using DiffusionNexus.Installer.Electron.Services;
 using DiffusionNexus.Installer.SDK.Catalog;
+using DiffusionNexus.Installer.SDK.Models.History;
 using DiffusionNexus.Installer.SDK.Services;
+using DiffusionNexus.Installer.SDK.Services.History;
 using DiffusionNexus.Installer.SDK.Services.Installation;
 using DiffusionNexus.Installer.SDK.Services.Settings;
 using ElectronNET.API;
@@ -47,6 +49,12 @@ builder.Services.AddSingleton<IPythonService, PythonService>();
 builder.Services.AddInstallationServices();
 builder.Services.AddSingleton<IInstallationOrchestrator, InstallationOrchestrator>();
 builder.Services.AddDiffusionNexusUserSettings();
+
+// The install history every app on this PC shares (#51), and the name this one writes into it. Both
+// stay here on purpose, not in AddInstallerCore or AddInstallerHostServices: the DI tests build from
+// those and run a real session, which would then write into the user's real history folder.
+builder.Services.AddDiffusionNexusInstallHistory();
+builder.Services.AddSingleton(new InstallRunApp("Easy Workload Installer", AppVersion.Display));
 
 builder.Services.AddDiffusionNexusCatalog(options =>
 {

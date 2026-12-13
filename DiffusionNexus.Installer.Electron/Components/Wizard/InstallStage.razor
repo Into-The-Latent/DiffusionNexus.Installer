@@ -1,8 +1,10 @@
 @using DiffusionNexus.Installer.Core.Host
 @using DiffusionNexus.Installer.Core.Install
 @using DiffusionNexus.Installer.Core.Wizard
+@using DiffusionNexus.Installer.SDK.Models.History
 @using DiffusionNexus.Installer.SDK.Models.Installation
 @using DiffusionNexus.Installer.SDK.Services
+@using DiffusionNexus.Installer.SDK.Services.History
 @implements IAsyncDisposable
 @inject IInstallSession Session
 @inject IPostInstallActions Actions
@@ -85,15 +87,12 @@
         @{
             var result = Session.Result;
             var rows = Session.ReportRows;
+            // The SDK's words, not this screen's: the history shows the same run under the same heading.
+            var verdict = result is null ? null : InstallRunHeadline.For(InstallRunKinds.From(Run.Plan.Selection), result, rows);
         }
 
-        <h2 class="@(result is null ? null : result.IsSuccess && !SomeDownloadsFailed(rows) && !SomeDownloadsWarned(rows) && !result.NothingDelivered && !SomethingFailedOnUpdate(rows) ? "result-ok" : "result-bad")">
-            @(result is null ? "Result"
-              : result.IsSuccess ? (SomeDownloadsFailed(rows) ? "Some downloads failed" : result.NothingDelivered ? "Nothing was downloaded" : SomethingFailedOnUpdate(rows) ? "Finished with problems" : SomeDownloadsWarned(rows) ? (ModelsOnly ? "Download finished with warnings" : "Finished with warnings") : ModelsOnly ? "Download complete" : !Update ? "Installation complete" : Run.Plan.Selection.UpdateOnly ? "Update complete" : "Extension complete")
-              : result.IsCancelled ? "Cancelled"
-              : ModelsOnly ? "Download failed"
-              : Update ? "Update failed"
-              : "Installation failed")
+        <h2 class="@(verdict is null ? null : verdict.Outcome == InstallRunOutcome.Completed ? "result-ok" : "result-bad")">
+            @(verdict?.Headline ?? "Result")
         </h2>
 
         @if (result is not null)
@@ -104,6 +103,11 @@
         @if (Session.LogFilePath is { } logFile)
         {
             <p class="panel-hint log-file">Full log saved as <code>@Path.GetFileName(logFile)</code> in the install folder.</p>
+        }
+
+        @if (Session.Phase != InstallPhase.Running && Session.HistoryRunId is { } historyId)
+        {
+            <p class="panel-hint history-hint" data-role="history-hint">This run is in <a href="/history/@historyId">History</a>.</p>
         }
 
         @if (rows.Count > 0)
@@ -180,20 +184,9 @@
 
     private bool Update => Run.Plan.Selection.Mode == WizardMode.UpdateExisting;
 
-    /// <summary>The code left alone or a node that failed: the run went on, but "complete" would be a false claim.</summary>
+    /// <summary>The code left alone or a node that failed: the run went on, but the app may not start.</summary>
     private bool SomethingFailedOnUpdate(IReadOnlyList<InstallReportEntry> rows) =>
         Update && rows.Any(r => r.Outcome == InstallReportOutcome.Failed);
-
-    /// <summary>
-    /// A models-only run is only its downloads, so "complete" over a failed one would be a false
-    /// claim. A fresh install keeps its heading: the failed row sits beside the install that worked.
-    /// </summary>
-    private bool SomeDownloadsFailed(IReadOnlyList<InstallReportEntry> rows) =>
-        ModelsOnly && rows.Any(r => r.Outcome == InstallReportOutcome.Failed);
-
-    /// <summary>A kept file of another size or a name clash: a model may be missing, and "complete" would claim it isn't.</summary>
-    private bool SomeDownloadsWarned(IReadOnlyList<InstallReportEntry> rows) =>
-        (ModelsOnly || Update) && rows.Any(r => r.IsWarning && r.Category == InstallReportCategory.Model && r.Outcome == InstallReportOutcome.Skipped);
 
     private string? _startError;
     private string? _actionError;

@@ -145,6 +145,35 @@ public class InstallStageTests : BunitContext, IDisposable
         stage.Markup.Should().NotContain("Skip this file");
     }
 
+    // Issue #51: the run's record outlives the install folder, so the screen says where it is.
+    [Fact]
+    public async Task A_finished_run_that_was_recorded_links_to_its_history_page()
+    {
+        _session.SetupGet(s => s.Phase).Returns(InstallPhase.Completed);
+        _session.SetupGet(s => s.Result).Returns(InstallationResult.Success("done"));
+        _session.SetupGet(s => s.HistoryRunId).Returns("20261211-130502Z-7c1e9a0b");
+        var run = await RunAsync();
+
+        var stage = Render<InstallStage>(p => p.Add(x => x.Run, run));
+
+        stage.Find("[data-role=history-hint]").TextContent.Should().Be("This run is in History.");
+        stage.Find("[data-role=history-hint] a").GetAttribute("href").Should().Be("/history/20261211-130502Z-7c1e9a0b");
+    }
+
+    [Theory]
+    [InlineData(InstallPhase.Running, "20261211-130502Z-7c1e9a0b")]
+    [InlineData(InstallPhase.Completed, null)]
+    public async Task A_run_still_going_or_not_recorded_has_no_history_hint(InstallPhase phase, string? id)
+    {
+        _session.SetupGet(s => s.Phase).Returns(phase);
+        _session.SetupGet(s => s.HistoryRunId).Returns(id);
+        var run = await RunAsync();
+
+        var stage = Render<InstallStage>(p => p.Add(x => x.Run, run));
+
+        stage.FindAll("[data-role=history-hint]").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_download_run_with_a_warning_is_not_green()
     {

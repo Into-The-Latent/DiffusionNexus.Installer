@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DiffusionNexus.Installer.Core.Host;
 using DiffusionNexus.Installer.SDK.Services;
 
@@ -17,6 +18,11 @@ public sealed class ElectronPostInstallActions : IPostInstallActions
     public bool CanCloseInstaller => ElectronHost.IsActive;
 
     public void OpenFolder(string folderPath) => PostInstallLaunchHelper.OpenFolder(folderPath);
+
+    // Through the shell, which is what knows the user's program for a .txt. It hands back no process
+    // when a running editor takes the file, so a null is not a failure.
+    public void OpenFile(string filePath) =>
+        Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true })?.Dispose();
 
     public void LaunchApp(string launcherScriptPath) => PostInstallLaunchHelper.LaunchApp(launcherScriptPath);
 
