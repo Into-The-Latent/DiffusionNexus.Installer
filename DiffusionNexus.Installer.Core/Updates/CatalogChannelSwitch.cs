@@ -7,8 +7,9 @@ namespace DiffusionNexus.Installer.Core.Updates;
 /// <param name="Preview">
 /// The check of the target channel, filtered for the installer. With shared folders Switch applies it only when
 /// <paramref name="Downloads"/>, and for a channel with a folder it is a comparison of the two folders, with
-/// nothing to download and without what that channel's release brings back (#86). With one folder Switch
-/// applies it, as that folder's update.
+/// nothing to download. Its removed and changed entries are then those that channel's release removes or
+/// changes too, as the release has them; what the release brings back is left out (#86). With one folder
+/// Switch applies it, as that folder's update.
 /// </param>
 /// <param name="Warning">
 /// What the switch takes away, or null when it takes nothing away. For a channel with a folder that was held

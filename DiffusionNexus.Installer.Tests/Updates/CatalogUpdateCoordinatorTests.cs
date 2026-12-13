@@ -2628,6 +2628,173 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         coordinator.PendingSwitch.Warning.Version.Should().Be(6);
     }
 
+    /// <summary>Preview's folder state with a pack time per section, relative to the manifest <see cref="Release"/> answers with.</summary>
+    private static void SavePreviewState(string folder, TimeSpan workloadsAfterManifest, TimeSpan workflowsAfterManifest)
+    {
+        var manifest = CatalogChecks.Remote(1, CatalogChannel.Preview).GeneratedAt;
+        new LocalCatalogState
+        {
+            Workloads = new SectionState(6, "abc", DateTimeOffset.UtcNow) { Channel = CatalogChannel.Preview, GeneratedAt = manifest + workloadsAfterManifest },
+            Workflows = new SectionState(6, "abc", DateTimeOffset.UtcNow) { Channel = CatalogChannel.Preview, GeneratedAt = manifest + workflowsAfterManifest },
+        }.Save(folder);
+    }
+
+    // Review round 1: the SDK decides "older publication" per section, and so does the check after the switch.
+    [Fact]
+    public async Task A_manifest_older_than_the_workflows_only_still_brings_a_workload_back()
+    {
+        // Preview's workflows came from a later publication (a workflows-only apply) than the manifest, its
+        // workloads from an earlier one: the check after the switch offers Wan, so it is not lost.
+        var options = PreviewFolderLacksWan();
+        SavePreviewState(options.WriteFolderFor(CatalogChannel.Preview, 1), workloadsAfterManifest: TimeSpan.FromDays(-1), workflowsAfterManifest: TimeSpan.FromDays(1));
+        _service.NextPreview = channel => Release(channel, 7);
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        Settle(coordinator);
+
+        coordinator.PendingSwitch.Should().BeNull();
+        VerifySaved("Preview");
+    }
+
+    [Fact]
+    public async Task A_manifest_older_than_the_workloads_leaves_them_to_the_folders()
+    {
+        var options = PreviewFolderLacksWan();
+        SavePreviewState(options.WriteFolderFor(CatalogChannel.Preview, 1), workloadsAfterManifest: TimeSpan.FromDays(1), workflowsAfterManifest: TimeSpan.FromDays(-1));
+        _service.NextPreview = channel => Release(channel, 5);
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(6, "a manifest that is older for one section is not the release to name");
+    }
+
+    // Review round 1: under another hash recipe the SDK compares versions alone, in the check after the switch too.
+    [Fact]
+    public async Task A_manifest_under_another_hash_recipe_brings_nothing_back()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = channel =>
+        {
+            var release = Release(channel, 8);
+            release.Remote!.HashVersion = CatalogManifestBuilder.CurrentHashVersion + 1;
+            return release;
+        };
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task Of_the_entries_the_folder_lacks_only_those_the_release_lacks_too_are_named()
+    {
+        _saved.CatalogChannel = "Stable";
+        var options = Shared();
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 7, CatalogChannel.Stable, "Krea", "Wan", "Flux");
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Preview, 1), 6, CatalogChannel.Preview, "Krea", "New");
+        // Preview's release has Flux again, and still no Wan.
+        _service.NextPreview = channel => Release(channel, 8, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Removed, "V1.0", null));
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Preview.Workloads.Select(w => (w.Name, w.Kind)).Should().BeEquivalentTo(
+            [("New", ChangeKind.Added), ("Wan", ChangeKind.Removed)], "what the folder adds stays in the list, what the release brings back goes");
+    }
+
+    private static void WriteWorkflow(string folder, string name, string ownerWorkload)
+    {
+        var item = Path.Combine(folder, CatalogSchema.WorkflowsDirectory, name);
+        Directory.CreateDirectory(item);
+        File.WriteAllText(Path.Combine(item, CatalogSchema.WorkflowMetaFileName),
+            $$"""{ "id": "{{IdOf(name)}}", "name": "{{name}}", "version": 1, "workloads": ["{{IdOf(ownerWorkload)}}"] }""");
+        File.WriteAllText(Path.Combine(item, CatalogSchema.WorkflowFileName), "{}");
+    }
+
+    [Fact]
+    public async Task Workflows_follow_the_same_rule()
+    {
+        _saved.CatalogChannel = "Stable";
+        var options = Shared();
+        var stableFolder = options.WriteFolderFor(CatalogChannel.Stable, 1);
+        WriteCatalog(stableFolder, 7, CatalogChannel.Stable, "Krea");
+        WriteWorkflow(stableFolder, "Upscale", "Krea");
+        WriteWorkflow(stableFolder, "Inpaint", "Krea");
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Preview, 1), 6, CatalogChannel.Preview, "Krea");
+        // Preview's release has Inpaint again, and still no Upscale.
+        _service.NextPreview = channel => Release(channel, 8) with
+        {
+            Outcome = CatalogUpdateOutcome.UpdatesAvailable,
+            Workflows = [new WorkflowChange(IdOf("Upscale"), "Upscale", ["Krea"], ChangeKind.Removed, "V1.0", null)],
+        };
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Preview.Workflows.Select(w => (w.Name, w.Kind)).Should().Equal(("Upscale", ChangeKind.Removed));
+        coordinator.PendingSwitch.Warning!.Removed.Should().ContainSingle().Which.Should().Contain("Upscale");
+    }
+
+    // Review round 1: a release entry counts as the release comparison flags it, not as the folders' index does.
+    [Fact]
+    public async Task A_change_the_release_makes_for_another_app_only_is_not_asked_about()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = channel =>
+            Release(channel, 8, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Updated, "V1.0", "V1.1")).Targeting(WorkloadTargetType.DiffusionNexusCore);
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        Settle(coordinator);
+
+        coordinator.PendingSwitch.Should().BeNull();
+        VerifySaved("Preview");
+    }
+
+    // Review round 1: the app shares the folder being left and can change it between the two comparisons.
+    [Fact]
+    public async Task A_release_comparison_that_contradicts_the_folders_leaves_their_answer()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = channel => Release(channel, 8, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Added, null, "V1.0"));
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Preview.Workloads.Should().ContainSingle().Which.Kind.Should().Be(ChangeKind.Removed);
+    }
+
+    [Fact]
+    public async Task While_the_release_is_asked_the_page_says_checking_and_nothing_else_starts()
+    {
+        var options = PreviewFolderLacksWan();
+        var hold = new TaskCompletionSource();
+        _service.HoldCheck = hold;
+        _service.NextPreview = channel => Release(channel, 8, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Removed, "V1.0", null));
+        using var coordinator = Create(options);
+
+        var switching = coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        SpinWait.SpinUntil(() => _service.PreviewedSwitches.Count == 1, 10_000).Should().BeTrue();
+
+        coordinator.Phase.Should().Be(CatalogUpdatePhase.Checking);
+        coordinator.PendingSwitch.Should().BeNull();
+        (await coordinator.SetAutoApplyAsync(true)).Should().BeFalse("refused like during any switch");
+        VerifyNothingSaved();
+
+        hold.SetResult();
+        await switching;
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.Phase.Should().NotBe(CatalogUpdatePhase.Checking);
+    }
+
     [Fact]
     public async Task A_release_that_would_remove_something_does_not_warn_about_a_folder_that_keeps_it()
     {
