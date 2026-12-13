@@ -610,10 +610,12 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             }
             Raise();
 
-            var preview = await PreviewAsync(current, target, ct).ConfigureAwait(false);
+            var (preview, releaseVersion) = await PreviewAsync(current, target, ct).ConfigureAwait(false);
             lock (_gate) Phase = phaseBefore;
 
             var warning = ChannelSwitchWarning.For(preview);
+            // What is left was compared with the channel's release too, so that is the version the question names (#86).
+            if (warning is not null && releaseVersion is { } newest) warning = warning with { Version = newest };
             var downloads = WouldDownload(preview);
             // During an install nothing downloads now, so that alone asks nothing. A warning asked anyway can be
             // answered after the install has ended, and then Switch downloads: it has to say so.
@@ -621,7 +623,7 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             {
                 lock (_gate) PendingSwitch = new CatalogChannelSwitch(preview, warning, downloads);
                 _logger.LogInformation("Catalog channel switch to {Channel} waits for an answer: v{Version}, downloads {Downloads}, removes {Removed} and {Changes}",
-                    target, preview.Remote?.CatalogVersion, downloads, warning?.Removed.Count ?? 0, warning?.ChangesText ?? "changes nothing");
+                    target, warning?.Version ?? preview.Remote?.CatalogVersion, downloads, warning?.Removed.Count ?? 0, warning?.ChangesText ?? "changes nothing");
                 return;
             }
 
@@ -716,7 +718,11 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
     /// what the target's folder holds when there is one (what the switch lands on), else the target's
     /// release as the SDK diffs it. Leaves <see cref="CatalogOptions.Channel"/> alone. Never throws.
     /// </summary>
-    private async Task<CatalogUpdateCheck> PreviewAsync(CatalogChannel from, CatalogChannel target, CancellationToken ct)
+    /// <returns>
+    /// The check, and the version of the target's release when a folder comparison was held against it
+    /// (<see cref="WithoutWhatTheReleaseBringsBackAsync"/>): the version a warning then names.
+    /// </returns>
+    private async Task<(CatalogUpdateCheck Check, int? ReleaseVersion)> PreviewAsync(CatalogChannel from, CatalogChannel target, CancellationToken ct)
     {
         _logger.LogInformation("Catalog channel switch: previewing {Channel}", target);
         // Off the caller's thread: it hashes every item of both folders.
@@ -726,7 +732,10 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
         {
             _logger.LogInformation("Catalog channel preview of its folder: {Outcome} (v{Version}, {Workloads} workload / {Workflows} workflow changes for the installer)",
                 ofFolder.Outcome, ofFolder.Remote?.CatalogVersion, ofFolder.Workloads.Count, ofFolder.Workflows.Count);
-            return ofFolder;
+            // Only a comparison that would ask is worth a request: folders that take nothing away switch at once, offline too.
+            return ChannelSwitchWarning.For(ofFolder) is null
+                ? (ofFolder, null)
+                : await WithoutWhatTheReleaseBringsBackAsync(ofFolder, from, target, ct).ConfigureAwait(false);
         }
 
         try
@@ -735,15 +744,78 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             _logger.LogInformation("Catalog channel preview: {Outcome} (remote v{Remote}, {Workloads} workload / {Workflows} workflow changes for the installer){Error}",
                 check.Outcome, check.Remote?.CatalogVersion, check.Workloads.Count, check.Workflows.Count,
                 check.Error is null ? string.Empty : ": " + check.Error);
-            return check;
+            return (check, null);
         }
         catch (Exception ex)
         {
             // The SDK's check never throws; this keeps a broken one from ending the switch without
             // the preference being saved -- a failed preview falls through like any other.
             _logger.LogError(ex, "Catalog channel preview failed unexpectedly");
-            return FailedCheck(target, LocalCatalogState.Load(_options.InstalledCatalogPath), ex.Message);
+            return (FailedCheck(target, LocalCatalogState.Load(_options.InstalledCatalogPath), ex.Message), null);
         }
+    }
+
+    /// <summary>
+    /// The folder comparison without what the target's release brings back (#86). The target's folder can be
+    /// behind its release, and the check after the switch offers that release at once: an entry the folder
+    /// lacks and the release has, as the user has it now, is not lost. A removed or changed entry stays only
+    /// when the release differs from what the user has now too, and then as the release has it. Added entries
+    /// stay as they are; what only the release changes is the update notice's to show, as for any update.
+    /// The switch still lands on the folder and downloads nothing (#56). Never throws: when the release
+    /// cannot be asked, or is not what the check after the switch will offer, the folder comparison stands.
+    /// </summary>
+    private async Task<(CatalogUpdateCheck Check, int? ReleaseVersion)> WithoutWhatTheReleaseBringsBackAsync(
+        CatalogUpdateCheck ofFolder, CatalogChannel from, CatalogChannel target, CancellationToken ct)
+    {
+        try
+        {
+            var release = await _updates.PreviewSwitchAsync(from, target, ct).ConfigureAwait(false);
+            release = release.Unfiltered ?? release;
+            if (release.Outcome is not (CatalogUpdateOutcome.UpdatesAvailable or CatalogUpdateOutcome.UpToDate) || release.Remote is not { } remote)
+            {
+                // Offline, or a release this installer cannot read: no update will bring anything back.
+                _logger.LogInformation("Catalog channel preview: the {Channel} release could not be compared ({Outcome}{Error}); the folders decide",
+                    target, release.Outcome, release.Error is null ? string.Empty : ": " + release.Error);
+                return (ofFolder, null);
+            }
+
+            var held = LocalCatalogState.Read(_options.ReadFolderFor(target));
+            if (IsOlderPublication(held.Workloads, remote, target) || IsOlderPublication(held.Workflows, remote, target))
+            {
+                _logger.LogInformation("Catalog channel preview: the {Channel} manifest (v{Remote}) is older than what its folder holds; the folders decide",
+                    target, remote.CatalogVersion);
+                return (ofFolder, null);
+            }
+
+            var whole = ofFolder.Unfiltered ?? ofFolder;
+            var workloads = whole.Workloads
+                .Select(w => w.Kind == ChangeKind.Added ? w : release.Workloads.FirstOrDefault(r => r.Id == w.Id))
+                .OfType<WorkloadChange>().ToList();
+            var workflows = whole.Workflows
+                .Select(w => w.Kind == ChangeKind.Added ? w : release.Workflows.FirstOrDefault(r => r.Id == w.Id))
+                .OfType<WorkflowChange>().ToList();
+            // On the whole check, then filtered: For always starts from the unfiltered one.
+            var real = (whole with
+            {
+                Outcome = workloads.Count + workflows.Count > 0 ? CatalogUpdateOutcome.UpdatesAvailable : CatalogUpdateOutcome.UpToDate,
+                Workloads = workloads,
+                Workflows = workflows,
+            }).For(_audience);
+            _logger.LogInformation("Catalog channel preview against the {Channel} release v{Remote}: {Workloads} workload / {Workflows} workflow changes for the installer are left ({Before} / {BeforeWorkflows} between the folders)",
+                target, remote.CatalogVersion, real.Workloads.Count, real.Workflows.Count, ofFolder.Workloads.Count, ofFolder.Workflows.Count);
+            return (real, remote.CatalogVersion);
+        }
+        catch (Exception ex)
+        {
+            // Everything: the folder comparison is an answer already, and the switch must not end on this one.
+            _logger.LogInformation("Catalog channel preview: the {Channel} release could not be compared, the folders decide: {Message}", target, ex.Message);
+            return (ofFolder, null);
+        }
+
+        // As the SDK's check of a folder decides it: the manifest a cache still serves from before the release
+        // the folder holds. The check after the switch does not offer it, so it brings nothing back.
+        static bool IsOlderPublication(SectionState? applied, CatalogManifest remote, CatalogChannel channel) =>
+            applied is { Channel: { } from, GeneratedAt: { } at } && from == channel && remote.GeneratedAt < at;
     }
 
     /// <summary>

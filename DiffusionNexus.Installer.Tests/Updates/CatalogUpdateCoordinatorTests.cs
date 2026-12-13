@@ -2459,23 +2459,63 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         coordinator.CanApply.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task The_warning_compares_the_two_folders_not_the_release()
+    // ----- #86: the warning names what the user really loses, not what a folder behind its release lacks -----
+
+    /// <summary>The id <see cref="WriteCatalog"/> gives a workload of that name, so a release's change can name the same item.</summary>
+    private static Guid IdOf(string name) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(name)));
+
+    /// <summary>The target channel's release, compared with the folder being left: what the SDK's switch preview answers.</summary>
+    private static CatalogUpdateCheck Release(CatalogChannel channel, int version, params WorkloadChange[] changes) =>
+        new(changes.Length > 0 ? CatalogUpdateOutcome.UpdatesAvailable : CatalogUpdateOutcome.UpToDate,
+            channel, CatalogChecks.Remote(version, channel), new LocalCatalogState(), changes, [], null);
+
+    /// <summary>The installer follows Stable, whose folder is at v7 with Krea and Wan. Preview's folder is at v6 with Krea only.</summary>
+    private CatalogOptions PreviewFolderLacksWan()
     {
-        // The switch lands on what the target folder holds, so that is what it can take away. No fetch either.
         _saved.CatalogChannel = "Stable";
         var options = Shared();
         WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 7, CatalogChannel.Stable, "Krea", "Wan");
         WriteCatalog(options.WriteFolderFor(CatalogChannel.Preview, 1), 6, CatalogChannel.Preview, "Krea");
-        _service.NextPreview = _ => throw new InvalidOperationException("no fetch expected");
+        return options;
+    }
+
+    [Fact]
+    public async Task A_folder_behind_its_release_does_not_warn_about_what_the_update_brings_back()
+    {
+        // The issue: Preview's folder at v9 with Inpaint, Stable's folder still at v8 without it, Stable released v9
+        // with the same content as Preview. The question said "Stable is at v8. Switching removes Inpaint".
+        _saved.CatalogChannel = "Preview";
+        var options = Shared(CatalogChannel.Preview);
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Preview, 1), 9, CatalogChannel.Preview, "Krea", "Inpaint");
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 8, CatalogChannel.Stable, "Krea");
+        _service.NextPreview = channel => Release(channel, 9);
+        _service.NextCheck = () => CatalogChecks.Available(9, CatalogChannel.Stable, [CatalogChecks.WorkloadAdded("Inpaint", "V1.0")]);
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Stable);
+        SpinWait.SpinUntil(() => coordinator.Phase == CatalogUpdatePhase.Checked, 10_000).Should().BeTrue();
+
+        coordinator.PendingSwitch.Should().BeNull("the update offered after the switch brings Inpaint back");
+        _service.PreviewedSwitches.Should().Equal((CatalogChannel.Preview, CatalogChannel.Stable));
+        VerifySaved("Stable");
+        coordinator.Channel.Should().Be(CatalogChannel.Stable);
+        _service.ApplyCalls.Should().Be(0, "the switch itself still downloads nothing (#56)");
+        coordinator.Installed!.HighestCatalogVersion.Should().Be(8);
+        coordinator.UpdateAvailable.Should().BeTrue("v9 is offered as for any update");
+    }
+
+    [Fact]
+    public async Task The_warning_names_what_the_newest_release_lacks_too()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = channel => Release(channel, 8, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Removed, "V1.0", null));
         using var coordinator = Create(options);
 
         await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
 
         coordinator.PendingSwitch.Should().NotBeNull();
-        coordinator.PendingSwitch!.Warning.Removed.Should().Equal("Wan");
-        coordinator.PendingSwitch.Warning.Version.Should().Be(6, "the version the switch lands on");
-        _service.PreviewedChannels.Should().BeEmpty();
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(8, "the channel's newest release, which the question is about");
         _service.ApplyCalls.Should().Be(0);
         VerifyNothingSaved();
 
@@ -2484,7 +2524,108 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
 
         _service.ApplyCalls.Should().Be(0);
         VerifySaved("Preview");
-        coordinator.Installed!.HighestCatalogVersion.Should().Be(6);
+        coordinator.Installed!.HighestCatalogVersion.Should().Be(6, "the switch lands on what the folder holds");
+    }
+
+    [Fact]
+    public async Task An_entry_the_release_brings_back_changed_counts_as_a_change_not_a_removal()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = channel => Release(channel, 8, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Updated, "V1.0", "V1.1"));
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch.Should().NotBeNull();
+        coordinator.PendingSwitch!.Warning!.Removed.Should().BeEmpty();
+        coordinator.PendingSwitch.Warning.ChangesText.Should().Be("changes 1 workload");
+        coordinator.PendingSwitch.Preview.Workloads.Should().ContainSingle().Which.ToVersion.Should().Be("V1.1", "the list below the warning shows the same change");
+    }
+
+    [Fact]
+    public async Task A_changed_entry_the_release_has_as_the_user_has_it_does_not_warn()
+    {
+        _saved.CatalogChannel = "Stable";
+        var options = Shared();
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 7, CatalogChannel.Stable, "Krea");
+        var previewFolder = options.WriteFolderFor(CatalogChannel.Preview, 1);
+        WriteCatalog(previewFolder, 6, CatalogChannel.Preview, "Krea");
+        // Preview's folder holds an older Krea; its release has the one the user has now.
+        var krea = Path.Combine(previewFolder, CatalogSchema.WorkloadsDirectory, "Krea", CatalogSchema.WorkloadFileName);
+        File.WriteAllText(krea, File.ReadAllText(krea).Replace("\"isReleaseConfig\": true", "\"isReleaseConfig\": true, \"description\": \"older\""));
+        _service.NextPreview = channel => Release(channel, 7);
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        SpinWait.SpinUntil(() => coordinator.Phase == CatalogUpdatePhase.Checked, 10_000).Should().BeTrue();
+
+        coordinator.PendingSwitch.Should().BeNull();
+        _service.PreviewedSwitches.Should().ContainSingle("the folders differed, so the release was asked");
+        VerifySaved("Preview");
+    }
+
+    [Fact]
+    public async Task Offline_the_warning_compares_the_two_folders()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = _ => CatalogChecks.Outcome(CatalogUpdateOutcome.Failed, "No such host is known.");
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch.Should().NotBeNull();
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(6, "the version the switch lands on");
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task A_release_check_that_throws_leaves_the_folder_comparison()
+    {
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = _ => throw new InvalidOperationException("broken");
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task A_release_this_installer_cannot_read_brings_nothing_back()
+    {
+        // The update that would bring Wan back cannot be applied, so the loss is real.
+        var options = PreviewFolderLacksWan();
+        _service.NextPreview = channel => CatalogChecks.Outcome(CatalogUpdateOutcome.RequiresNewerSoftware) with { Channel = channel, Remote = CatalogChecks.Remote(8, channel) };
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task A_manifest_older_than_the_folder_brings_nothing_back()
+    {
+        // A cached copy of the manifest from before Preview dropped Wan: the check after the switch will not
+        // offer it (the SDK's older-publication guard), so it cannot be what the user ends up with.
+        var options = PreviewFolderLacksWan();
+        var previewFolder = options.WriteFolderFor(CatalogChannel.Preview, 1);
+        var newer = CatalogChecks.Remote(5, CatalogChannel.Preview).GeneratedAt.AddDays(1);
+        new LocalCatalogState
+        {
+            Workloads = new SectionState(6, "abc", DateTimeOffset.UtcNow) { Channel = CatalogChannel.Preview, GeneratedAt = newer },
+            Workflows = new SectionState(6, "abc", DateTimeOffset.UtcNow) { Channel = CatalogChannel.Preview, GeneratedAt = newer },
+        }.Save(previewFolder);
+        _service.NextPreview = channel => Release(channel, 5);
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(6);
     }
 
     [Fact]
@@ -2502,6 +2643,7 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
 
         coordinator.PendingSwitch.Should().BeNull();
         coordinator.Channel.Should().Be(CatalogChannel.Preview);
+        _service.PreviewedSwitches.Should().BeEmpty("folders with the same content take nothing away, so there is nothing to ask the release");
     }
 
     // ----- #56: a channel with no catalog on this PC asks before it downloads -----
@@ -2839,6 +2981,8 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 7, CatalogChannel.Stable, "Krea", "Wan");
         var previewFolder = options.WriteFolderFor(CatalogChannel.Preview, 1);
         WriteCatalog(previewFolder, 6, CatalogChannel.Preview, "Krea");
+        // Preview's release lacks Wan as its folder does, so the warning waits (#86).
+        _service.NextPreview = channel => Release(channel, 7, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Removed, "V1.0", null));
         _service.NextCheck = () => CatalogChecks.Available(7, CatalogChannel.Preview, [CatalogChecks.WorkloadAdded("Wan-2.3", "V1.0")]);
         using var coordinator = Create(options);
         await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
