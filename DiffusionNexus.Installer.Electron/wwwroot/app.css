@@ -2504,3 +2504,27 @@ a.choice-card:hover {
     font-size: .75rem;
     text-align: right;
 }
+
+.history-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: .25rem .9rem;
+    margin: 0 0 1rem;
+    font-size: .87rem;
+}
+
+.history-facts dt {
+    color: var(--muted);
+}
+
+.history-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* The install screen gives these two the window's height; this page scrolls, and without a cap of their
+   own a thousand log lines would make it thousands of pixels long. */
+.history-shell .install-log,
+.history-shell .report-scroll {
+    max-height: 30rem;
+}
