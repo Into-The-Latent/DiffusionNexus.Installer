@@ -721,8 +721,9 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
     /// diffs it. Leaves <see cref="CatalogOptions.Channel"/> alone. Never throws.
     /// </summary>
     /// <returns>
-    /// The check, and the version of the target's release when a folder comparison was held against it
-    /// (<see cref="WithoutWhatTheReleaseBringsBackAsync"/>): the version a warning then names.
+    /// The check, and the version of the target's release when a folder comparison was held against it as a
+    /// whole (<see cref="WithoutWhatTheReleaseBringsBackAsync"/>; not when the manifest is older than one of
+    /// the folder's sections): the version a warning then names.
     /// </returns>
     private async Task<(CatalogUpdateCheck Check, int? ReleaseVersion)> PreviewAsync(CatalogChannel from, CatalogChannel target, CancellationToken ct)
     {
@@ -767,7 +768,7 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
     /// cannot be asked, the folder comparison stands. So does a section's part of it when the manifest is
     /// older than what the folder holds of that section, and a single entry's when the release comparison
     /// cannot speak for it (it contradicts the folders, or it compares versions alone and the folders found
-    /// a change of content).
+    /// other content under one version).
     /// </summary>
     private async Task<(CatalogUpdateCheck Check, int? ReleaseVersion)> WithoutWhatTheReleaseBringsBackAsync(
         CatalogUpdateCheck ofFolder, CatalogChannel from, CatalogChannel target, CancellationToken ct)

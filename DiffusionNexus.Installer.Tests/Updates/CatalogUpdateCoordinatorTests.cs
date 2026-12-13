@@ -2732,14 +2732,17 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         var krea = Path.Combine(previewFolder, CatalogSchema.WorkloadsDirectory, "Krea", CatalogSchema.WorkloadFileName);
         File.WriteAllText(krea, File.ReadAllText(krea).Replace("\"version\": 1", "\"version\": 2"));
         _service.NextPreview = channel => UnderAnotherHashRecipe(Release(channel, 7));
+        // What the SDK answers for Preview's folder against that release, by versions alone.
+        _service.NextCheck = () => CatalogChecks.Available(7, CatalogChannel.Preview, [new WorkloadChange(IdOf("Krea"), "Krea", ChangeKind.Updated, "V2.0", "V1.0")]);
         using var coordinator = Create(options);
 
         await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
-        Settle(coordinator);
+        SpinWait.SpinUntil(() => coordinator.Phase == CatalogUpdatePhase.Checked, 10_000).Should().BeTrue();
 
         coordinator.PendingSwitch.Should().BeNull();
         _service.PreviewedSwitches.Should().ContainSingle("the folders differed, so the release was asked");
         VerifySaved("Preview");
+        coordinator.UpdateAvailable.Should().BeTrue("the release that has the user's Krea is offered as for any update");
     }
 
     // Review round 2: the section still held against the release shows its entry as the release has it, and

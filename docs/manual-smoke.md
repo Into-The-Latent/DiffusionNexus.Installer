@@ -402,10 +402,10 @@ do not Release it). A Release build, no `DIFFUSIONNEXUS_CATALOG_CHANNEL`, no cat
    above." `%LocalAppData%\DiffusionNexus\user_settings.json` still says Preview.
 3. Press **Keep Preview**. **Expect:** the warning goes, the Preview dot comes back, the radios
    work again, and the settings file and Catalog row are unchanged.
-   Under Removed and Updated the list names what `catalog-stable\` lacks or has in another version and
-   Stable's release does not bring back, as the release has it; the version is the release's (#86, step
-   4a). Under Added it names what `catalog-stable\` holds and Preview does not. Offline the version and
-   the whole list describe `catalog-stable\` alone.
+   Under Removed and Updated the list names what `catalog-stable\` lacks or has in another version or
+   with other content, and Stable's release does not bring back, as the release has it; the version is
+   the release's (#86, step 4a). Under Added it names what `catalog-stable\` holds and Preview does not.
+   Offline the version and the whole list describe `catalog-stable\` alone.
 4. Pick Stable again and press **Switch to Stable**. **Expect:** the settings file says Stable, no
    download, and `%LocalAppData%\ITL-Shared\format-1\catalog-stable\` unchanged. The Catalog row reads
    "vS (Stable)", then "The catalog is up to date.", or "Catalog vR is available on Stable." with
@@ -418,8 +418,8 @@ do not Release it). A Release build, no `DIFFUSIONNEXUS_CATALOG_CHANNEL`, no cat
    about the workloads and workflows the Release added: the switch happens at once, the Catalog row
    reads the old "vS (Stable)", and "Catalog vR is available on Stable." lists them under Added with
    **Apply catalog update** (or they are applied when "Apply catalog updates automatically" is on).
-   Nothing was downloaded by the switch itself. Only an entry that Stable's release lacks too, or has in
-   another version than Preview, still asks, and then the question says "Stable is at vR."
+   Nothing was downloaded by the switch itself. Only an entry that Stable's release lacks too, or has
+   other than Preview has it, still asks, and then the question says "Stable is at vR."
 5. Disconnect the network and pick Preview. **Expect:** a warning if the switch removes or changes
    something (it needs no network; additions alone ask nothing); answer **Switch to Preview**. Then
    "The catalog check failed: …", and the Catalog row
