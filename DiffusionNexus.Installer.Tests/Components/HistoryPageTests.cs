@@ -261,7 +261,8 @@ public class HistoryPageTests : BunitContext, IDisposable
         var page = PageWithFoldersThatGoSlow(gate, Entry(Id(1), InstallerApp, InstallRunStatus.Completed, _folder));
 
         var click = page.Find("[data-role=row-open-folder]").ClickAsync();
-        await DisposeComponentsAsync();
+        // On the dispatcher: called while it is busy, bUnit empties its list first and disposes nothing.
+        await page.InvokeAsync(() => DisposeComponentsAsync());
         gate.Set();
         await click;
 
@@ -422,9 +423,9 @@ public class HistoryPageTests : BunitContext, IDisposable
     [Fact]
     public async Task Leaving_the_page_unsubscribes_it()
     {
-        Page(Seven());
+        var page = Page(Seven());
 
-        await DisposeComponentsAsync();
+        await page.InvokeAsync(() => DisposeComponentsAsync());
 
         _session.VerifyAdd(s => s.Changed += It.IsAny<Action>(), Times.Once);
         _session.VerifyRemove(s => s.Changed -= It.IsAny<Action>(), Times.Once);
