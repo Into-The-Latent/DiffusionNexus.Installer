@@ -1,0 +1,101 @@
+@using DiffusionNexus.Installer.Core.Host
+@using DiffusionNexus.Installer.SDK.Services.History
+@inject IInstallHistory Runs
+@inject IPostInstallActions Actions
+@inject IClipboard Clipboard
+@implements IDisposable
+
+@* "Open log" and "Copy log" for one recorded run (#51), shared by the History list and the run's own
+   page. The log is the history's file, read when asked for: it can be 20 MB. *@
+@if (_copied)
+{
+    @* Before the buttons, which stand at the right edge: after them it would move both under the cursor. *@
+    <span class="panel-hint">Copied</span>
+}
+<button type="button" class="btn-secondary btn-small" data-role="@(Role)-open-log" disabled="@(!HasLog)" @onclick="OpenLog">Open log</button>
+@if (Clipboard.IsAvailable)
+{
+    <button type="button" class="btn-secondary btn-small" data-role="@(Role)-copy-log" disabled="@(!HasLog)" @onclick="CopyLog">Copy log</button>
+}
+
+@code {
+    /// <summary>What both buttons mean when there is nothing to open or copy, also as the reason beside them.</summary>
+    public const string NoLog = "No log was saved for this run.";
+
+    [Parameter, EditorRequired] public string RunId { get; set; } = string.Empty;
+
+    /// <summary>Whether the run had a log when it was read.</summary>
+    [Parameter, EditorRequired] public bool HasLog { get; set; }
+
+    /// <summary>Prefix of the buttons' data-role: "row" in the list, "run" on the run's page.</summary>
+    [Parameter, EditorRequired] public string Role { get; set; } = string.Empty;
+
+    /// <summary>Raised after either action with its error, or null when it worked: the host shows it where it has room.</summary>
+    [Parameter] public EventCallback<string?> Finished { get; set; }
+
+    /// <summary>How long "Copied" stays, as on the install screen. A parameter so a test can shorten it.</summary>
+    [Parameter] public TimeSpan CopiedBadgeDuration { get; set; } = TimeSpan.FromSeconds(2.5);
+
+    private bool _copied;
+    private CancellationTokenSource? _copiedCts;
+
+    private Task OpenLog() => Act("open the log", () =>
+    {
+        if (Runs.LogPath(RunId) is not { } path) return Task.FromResult<string?>(NoLog);
+
+        Actions.OpenFile(path);
+        return Task.FromResult<string?>(null);
+    });
+
+    private Task CopyLog() => Act("copy the log", async () =>
+    {
+        HideCopied();
+        if (await Runs.ReadLogAsync(RunId) is not { } text) return NoLog;
+
+        await Clipboard.SetTextAsync(text);
+        _copied = true;
+        _copiedCts = new CancellationTokenSource();
+        _ = HideCopiedLaterAsync(_copiedCts.Token);
+        return null;
+    });
+
+    /// <summary>Runs one action, turning a failure into a message: nothing here justifies taking the screen down.</summary>
+    private async Task Act(string what, Func<Task<string?>> action)
+    {
+        string? error;
+        try
+        {
+            error = await action();
+        }
+        catch (Exception ex)
+        {
+            error = $"Could not {what}: {ex.Message}";
+        }
+
+        await Finished.InvokeAsync(error);
+    }
+
+    private async Task HideCopiedLaterAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(CopiedBadgeDuration, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        _copied = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Also ends the earlier click's clock, so it cannot hide the next click's badge early.
+    private void HideCopied()
+    {
+        _copiedCts?.Cancel();
+        _copied = false;
+    }
+
+    public void Dispose() => _copiedCts?.Cancel();
+}

@@ -1,0 +1,157 @@
+@page "/history/{Id}"
+@using System.Globalization
+@using DiffusionNexus.Installer.Core.Host
+@using DiffusionNexus.Installer.Electron.Components.Shared
+@using DiffusionNexus.Installer.SDK.Models.History
+@using DiffusionNexus.Installer.SDK.Services.History
+@inject IInstallHistory Runs
+
+<PageTitle>Easy Workload Installer - Into the Latent</PageTitle>
+
+@* One recorded run (#51), laid out as the install screen showed it: log left, report right. The id comes
+   from the address; the history answers anything that is not a run of its own with "no such run". *@
+<div class="shell history-shell">
+    <a class="back-link" data-role="run-back" href="/history">&larr; Back to History</a>
+
+    @if (_loaded && _entry is null)
+    {
+        <p class="panel-hint" data-role="run-missing">This run is no longer in the history.</p>
+    }
+    else if (_entry is { } entry)
+    {
+        var run = entry.Record;
+        var message = InstallRunText.Message(entry);
+
+        <header>
+            <h1 class="@HeadingColour(entry.Status)" data-role="run-heading">@InstallRunText.Badge(entry)</h1>
+            <p class="host" data-role="run-summary">@run.WorkloadName &middot; @InstallRunText.KindLabel(run.Kind) &middot; @InstallRunText.When(run.StartedAt, DateTimeOffset.Now) &middot; @InstallRunText.Duration(entry)</p>
+        </header>
+
+        <dl class="history-facts" data-role="run-facts">
+            @if (message.Length > 0)
+            {
+                <dt>Message</dt>
+                <dd>@message</dd>
+            }
+            <dt>Install folder</dt>
+            <dd><code>@run.TargetFolder</code>@(_folders.Exists(run.TargetFolder) == false ? " (does not exist)" : null)</dd>
+            @if (run.Catalog is { } catalog)
+            {
+                <dt>Catalog</dt>
+                <dd>@catalog</dd>
+            }
+            <dt>App</dt>
+            <dd>@run.App.Name @run.App.Version</dd>
+        </dl>
+
+        @if (_actionError is not null)
+        {
+            <p class="validation-error">@_actionError</p>
+        }
+
+        <div class="install-split">
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Log</h2>
+                    <span class="panel-head-actions">
+                        <RunLogActions @key="run.Id" RunId="@run.Id" HasLog="@(_log is not null)" Role="run" Finished="error => _actionError = error" />
+                    </span>
+                </div>
+                @if (_log is null)
+                {
+                    <p class="panel-hint">@RunLogActions.NoLog</p>
+                }
+                else
+                {
+                    @if (_logLines > VisibleLogLines)
+                    {
+                        <p class="panel-hint" data-role="run-log-note">@string.Create(CultureInfo.InvariantCulture, $"Showing the last {VisibleLogLines:N0} of {_logLines:N0} lines. Open log shows all.")</p>
+                    }
+                    <pre class="install-log" data-role="run-log">@_log</pre>
+                }
+            </section>
+
+            <section class="panel install-result">
+                <h2>Report</h2>
+                @if (run.Report.Count > 0)
+                {
+                    <div class="report-scroll">
+                        <table class="report" data-role="run-report">
+                            <thead><tr><th>Planned operation</th><th>Result</th><th>Comment</th></tr></thead>
+                            <tbody>
+                                @foreach (var row in run.Report)
+                                {
+                                    <tr class="@(row.IsWarning ? "report-warning" : null)">
+                                        <td>@row.PlannedOperation</td>
+                                        <td>@row.Outcome</td>
+                                        <td>@row.Comment</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else if (entry.Status is InstallRunStatus.Running or InstallRunStatus.DidNotFinish)
+                {
+                    <p class="panel-hint" data-role="run-report-hint">The report is saved when a run ends.</p>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// How much of the log the page shows. The file can be 20 MB, and every line on the page goes over the
+    /// SignalR circuit; a run's last lines are the ones that say how it ended.
+    /// </summary>
+    private const int VisibleLogLines = 1000;
+
+    [Parameter] public string Id { get; set; } = string.Empty;
+
+    /// <summary>How the folder is asked whether it is there. A parameter so a test can make it slow.</summary>
+    [Parameter] public Func<string, bool> FolderExists { get; set; } = Directory.Exists;
+
+    private readonly FolderAnswers _folders = new();
+    private bool _loaded;
+    private InstallRunEntry? _entry;
+    private string? _log;
+    private int _logLines;
+    private string? _actionError;
+
+    // On parameters, not on init: another run's address reuses this page.
+    protected override async Task OnParametersSetAsync()
+    {
+        var id = Id;
+        _loaded = false;
+        _entry = null;
+        _actionError = null;
+
+        var entry = await Runs.GetAsync(id);
+        var log = entry is { HasLog: true } ? await Runs.ReadLogAsync(id) : null;
+        if (entry is not null) await _folders.AskBrieflyAsync([entry.Record.TargetFolder], FolderExists, () => _ = InvokeAsync(StateHasChanged));
+
+        // Another run was asked for while this one was read.
+        if (id != Id) return;
+
+        (_log, _logLines) = log is null ? (null, 0) : Tail(log);
+        _entry = entry;
+        _loaded = true;
+    }
+
+    /// <summary>The last <see cref="VisibleLogLines"/> lines, and how many there are in all.</summary>
+    private static (string Text, int Lines) Tail(string log)
+    {
+        // The line break that ends the last line starts no further one.
+        var lines = log.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+        return (string.Join('\n', lines.TakeLast(VisibleLogLines)), lines.Length);
+    }
+
+    // Anything that ended without being complete is in the install screen's other colour; a run still going has none.
+    private static string? HeadingColour(InstallRunStatus status) => status switch
+    {
+        InstallRunStatus.Completed => "result-ok",
+        InstallRunStatus.Running => null,
+        _ => "result-bad",
+    };
+}

@@ -677,3 +677,18 @@ Use a throwaway ComfyUI: updating changes it, and there is no undo. A clone of C
 11. On a machine with no NVIDIA GPU: **Expect:** a red warning on System, **Next** on, no CPU question, and torch and the launcher untouched.
 12. On **Download models only**, turn on **Select multiple**, pick two workloads at 16, tick one small model, and run. **Expect:** the file in its subfolder, each row labelled with its workload, and each version on Confirm.
 13. The update log reads the script's output as UTF-8 (SDK 2.6.1). Run an update on the throwaway, as in step 4, and open the log file this run wrote into the ComfyUI folder: the name shown under "Full log saved as" on the Install stage (step 4 left an older one there; the box on the Install stage keeps only the last 300 lines). **Expect:** no rows of garbage such as `ΓûêΓûê`, no `>>====<<` frame and no "Formerly known as AIKnowledge2Go" line; after their `[time] [Info]` prefix, the first lines from the script are `::::::::::::  Updating ComfyUI ...  ::::::::::::::` and then `::::::: Checking Locations... ::::::::`. Then open `Update-ComfyUI.bat` in Notepad; don't run it, because run by hand without a `venv` folder it falls back to the system Python. **Expect:** the logo's `echo` lines (with `^|^|` and colour codes) still follow `chcp 65001` (the script is unchanged).
+
+## 13. Install history (#51, SDK #108)
+
+The records are in `%LocalAppData%\ITL-Shared\install-history\`: `<id>.json` and `<id>.log.txt` for each run, shared by every app that writes them. Use scratch install folders.
+
+1. Start an install that fails before its folder exists: choose a folder on a drive that isn't there, or pull the network before Python downloads. **Expect:** **History** in the top bar lists it as failed, with its message; **View** shows the log and the report; **Open log** opens the file.
+2. As a standard user choose `C:\ComfyUI` and let the install fail early. **Expect:** no log file beside the install, and the run is in History with its log.
+3. Run a small install into a scratch folder to the end. **Expect:** the log file in the install folder as before; "This run is in History." on the result panel leads to the run; on the History screen **Open folder** opens the scratch folder.
+4. End the installer in Task Manager during a run, start it again and open History. **Expect:** the run says "Did not finish", and its log ends where the run stopped.
+5. Close the installer with the window's X during a run and confirm. **Expect:** after a restart the run says "Cancelled", not "Did not finish".
+6. Copy a record's two files to a new id (same shape, for example another last digit, in both names) and change `app.name` in the copied `.json` to `DiffusionNexus Studio`. **Expect:** the app pills appear, the copy's tag is coloured, and every pill's number is the number of rows its click shows.
+7. Delete the scratch folder of step 3 and reopen History. **Expect:** **Open folder** is greyed out, with "This folder does not exist."
+8. Replace a record's `.log.txt` with a 20 MB text file. Press **Copy log**, then **View**. **Expect:** the clipboard holds the whole text; the page shows the last 1,000 lines with the note above them, and stays responsive.
+9. Open History from the top bar while an install is running, then press **Back**. **Expect:** the running install is in the list as "Running"; Back leads to the install screen, still running.
+10. Close the app and change `targetFolder` in a record's `.json` to a folder on a computer that is off (`\\\\192.0.2.1\\ai` in the file). Start the app and open History. **Expect:** all rows at once, and the pills and **Back** work; after about 20 seconds **Open folder** of that row greys out, with "This folder does not exist."

@@ -11,7 +11,9 @@ using DiffusionNexus.Installer.Electron.Services;
 using DiffusionNexus.Installer.SDK.Catalog;
 using DiffusionNexus.Installer.SDK.Models.Configuration;
 using DiffusionNexus.Installer.SDK.Models.Entities;
+using DiffusionNexus.Installer.SDK.Models.History;
 using DiffusionNexus.Installer.SDK.Services;
+using DiffusionNexus.Installer.SDK.Services.History;
 using DiffusionNexus.Installer.SDK.Services.Installation;
 using DiffusionNexus.Installer.SDK.Services.Installation.Utilities;
 using DiffusionNexus.Installer.SDK.Services.Settings;
@@ -85,6 +87,52 @@ public class DependencyInjectionTests
         var second = provider.GetRequiredService<IInstallSession>();
 
         first.Should().BeSameAs(second);
+    }
+
+    // Issue #51: the session's two history parameters are optional, so nothing but this test notices a
+    // registration that stops passing them. The real store, in a folder of the test's own.
+    [Fact]
+    public async Task The_install_session_records_its_run_in_the_registered_history()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"dn-history-{Guid.NewGuid():N}");
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddInstallationServices();
+            services.AddDiffusionNexusUserSettings(Path.Combine(Path.GetTempPath(), $"dn-{Guid.NewGuid():N}.json"));
+            services.AddDiffusionNexusCatalog(o =>
+                o.InstalledCatalogPath = Path.Combine(Path.GetTempPath(), $"dn-catalog-{Guid.NewGuid():N}"));
+            services.AddDiffusionNexusInstallHistory(o => o.Folder = folder);
+            services.AddSingleton(new InstallRunApp("Easy Workload Installer", "3.0.16"));
+            services.AddInstallerCore();
+            var orchestrator = new Mock<IInstallationOrchestrator>();
+            orchestrator
+                .Setup(o => o.InstallAsync(
+                    It.IsAny<InstallationConfiguration>(), It.IsAny<string>(), It.IsAny<InstallationOptions>(),
+                    It.IsAny<IProgress<InstallLogEntry>>(), It.IsAny<IProgress<InstallationProgress>>(),
+                    It.IsAny<IProgress<DownloadProgress>>(), It.IsAny<Func<CancellationToken>>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(InstallationResult.Failure("could not download Python"));
+            services.AddSingleton(orchestrator.Object);
+            using var provider = services.BuildServiceProvider();
+            var session = provider.GetRequiredService<IInstallSession>();
+            var plan = await new WizardModuleRegistry(() => [])
+                .BuildPlanAsync(new WizardSelection { Workload = new InstallationConfiguration { Name = "Fooocus" } });
+            plan.Selection.TargetFolder = Path.Combine(folder, "missing");
+
+            await session.StartAsync(plan);
+
+            var history = provider.GetRequiredService<IInstallHistory>();
+            var run = (await history.ListAsync()).Should().ContainSingle().Subject;
+            run.Record.Id.Should().Be(session.HistoryRunId);
+            run.Record.App.Should().Be(new InstallRunApp("Easy Workload Installer", "3.0.16"));
+            run.Status.Should().Be(InstallRunStatus.Failed);
+            (await history.ReadLogAsync(run.Record.Id)).Should().Contain("Outcome: Failed: could not download Python");
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 
     // Spec 7.2: the app's session names its catalog. The constructor parameter is optional, so

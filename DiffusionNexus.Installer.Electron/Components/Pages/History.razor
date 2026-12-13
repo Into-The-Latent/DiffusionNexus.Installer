@@ -1,0 +1,199 @@
+@page "/history"
+@using DiffusionNexus.Installer.Core.Host
+@using DiffusionNexus.Installer.Core.Install
+@using DiffusionNexus.Installer.Electron.Components.Shared
+@using DiffusionNexus.Installer.SDK.Models.History
+@using DiffusionNexus.Installer.SDK.Services.History
+@inject IInstallHistory Runs
+@inject IInstallSession Session
+@inject IPostInstallActions Actions
+@inject InstallRunApp ThisApp
+@implements IDisposable
+
+<PageTitle>Easy Workload Installer - Into the Latent</PageTitle>
+
+@* Every run on this PC, of this app and of any other that writes the shared history (#51). What a row
+   says and what a pill counts is the SDK's, so every app shows the same; this page is markup. *@
+<div class="shell history-shell">
+    <header>
+        <BackLink />
+        <h1>History</h1>
+        <p class="host">Every install, update and model download this PC has run, with its full log.</p>
+    </header>
+
+    @if (_entries is { } entries)
+    {
+        var view = InstallHistoryView.Build(entries, _problemsOnly, _app);
+
+        <div class="filters history-filters">
+            <button type="button" class="@Pill(!_problemsOnly)" data-role="pill-all" @onclick="() => _problemsOnly = false">All @view.AllCount</button>
+            <button type="button" class="@Pill(_problemsOnly)" data-role="pill-problems" @onclick="() => _problemsOnly = true">Problems @view.ProblemsCount</button>
+            @if (view.Apps.Count > 0)
+            {
+                @* The applied choice, not this page's own: an app whose last run left the history counts as "All apps". *@
+                <span class="history-divider"></span>
+                <button type="button" class="@Pill(view.App is null)" data-role="pill-all-apps" @onclick="() => _app = null">All apps @view.AllAppsCount</button>
+                @foreach (var app in view.Apps)
+                {
+                    <button type="button" class="@Pill(view.App == app.Name)" data-role="pill-app" data-app="@app.Name" @onclick="() => _app = app.Name">@app.Name @app.Count</button>
+                }
+            }
+            <span class="history-limit">The newest 50 runs are kept.</span>
+        </div>
+
+        @if (view.Rows.Count == 0)
+        {
+            <p class="panel-hint" data-role="history-empty">@(entries.Count == 0 ? "Nothing has been run yet." : "No runs match these filters.")</p>
+        }
+
+        @foreach (var entry in view.Rows)
+        {
+            var run = entry.Record;
+            // Not answered yet is not a no: the button stays, and asks again before it opens anything.
+            var folderGone = _folders.Exists(run.TargetFolder) == false;
+            var lookingForFolder = _opening.GetValueOrDefault(run.Id);
+
+            <div class="history-row" data-role="history-row" data-id="@run.Id" @key="run.Id">
+                <div class="history-when">
+                    <b>@InstallRunText.When(run.StartedAt, DateTimeOffset.Now)</b>
+                    <span>@InstallRunText.Duration(entry)</span>
+                    <span class="history-app @(run.App.Name == ThisApp.Name ? null : "history-app-other")" data-role="row-app">@run.App.Name</span>
+                </div>
+                <div class="history-what">
+                    <div><span class="history-name">@run.WorkloadName</span><span class="history-kind">@InstallRunText.KindLabel(run.Kind)</span></div>
+                    <code class="history-folder">@run.TargetFolder</code>
+                    <div class="history-outcome">
+                        <span class="history-badge @BadgeColour(entry.Status)" data-role="row-badge">@InstallRunText.Badge(entry)</span>
+                        <span data-role="row-message">@InstallRunText.Message(entry)</span>
+                    </div>
+                </div>
+                <div class="history-actions">
+                    <a class="btn-primary btn-small" data-role="row-view" href="/history/@run.Id">View</a>
+                    <RunLogActions RunId="@run.Id" HasLog="@entry.HasLog" Role="row" Finished="error => _error = Failure(run.Id, error)" />
+                    <button type="button" class="btn-secondary btn-small" data-role="row-open-folder" disabled="@(folderGone || lookingForFolder)" @onclick="() => OpenFolder(run)">Open folder</button>
+                    @if (!entry.HasLog)
+                    {
+                        <span class="history-reason" data-role="row-reason">@RunLogActions.NoLog</span>
+                    }
+                    @if (lookingForFolder)
+                    {
+                        <span class="history-reason" data-role="row-reason">Looking for the folder...</span>
+                    }
+                    else if (folderGone)
+                    {
+                        <span class="history-reason" data-role="row-reason">This folder does not exist.</span>
+                    }
+                </div>
+                @* In its row: with fifty of them, a message at the top of the page is off screen. *@
+                @if (_error is { } failed && failed.RunId == run.Id)
+                {
+                    <p class="validation-error">@failed.Message</p>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>How a folder is asked whether it is there. A parameter so a test can make it slow.</summary>
+    [Parameter] public Func<string, bool> FolderExists { get; set; } = Directory.Exists;
+
+    /// <summary>How long Open folder may take before its row says that it is still looking.</summary>
+    private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
+
+    private readonly FolderAnswers _folders = new();
+
+    // The runs whose Open folder was clicked and has no answer yet; true once that takes long enough to say so.
+    private readonly Dictionary<string, bool> _opening = [];
+    private bool _disposed;
+
+    // Null until the first read is through, so the screen never says "nothing" before it has looked.
+    private IReadOnlyList<InstallRunEntry>? _entries;
+    private bool _problemsOnly;
+    private string? _app;
+    private (string RunId, string Message)? _error;
+    private InstallPhase _phase;
+    private int _reads;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _phase = Session.Phase;
+        Session.Changed += OnSessionChanged;
+        await ReadAsync();
+    }
+
+    private async Task ReadAsync()
+    {
+        var read = ++_reads;
+        var entries = await Runs.ListAsync();
+
+        await _folders.AskBrieflyAsync(entries.Select(e => e.Record.TargetFolder), FolderExists, () => _ = InvokeAsync(StateHasChanged));
+
+        // A read begun later knows more; the slower, older one must not put its list back.
+        if (read != _reads) return;
+        _entries = entries;
+        _app = InstallHistoryView.Build(entries, _problemsOnly, _app).App;
+    }
+
+    // Raised off the circuit and about ten times a second while a run goes; only its end is news here.
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        var ended = _phase == InstallPhase.Running && Session.Phase != InstallPhase.Running;
+        _phase = Session.Phase;
+        if (!ended) return;
+
+        await ReadAsync();
+        StateHasChanged();
+    });
+
+    private async Task OpenFolder(InstallRunRecord run)
+    {
+        // Every click would open a window of its own once the folder answers.
+        if (!_opening.TryAdd(run.Id, false)) return;
+        _error = null;
+
+        try
+        {
+            // Asked again: it may have gone since the list was read, and Explorer opens another folder
+            // for one that is not there. Gone, the row says so.
+            var asked = _folders.AskAsync([run.TargetFolder], FolderExists);
+            if (await Task.WhenAny(asked, Task.Delay(SlowAfter)) != asked)
+            {
+                _opening[run.Id] = true;
+                StateHasChanged();
+            }
+
+            await asked;
+
+            // Left meanwhile: a window opening over another screen is not what was asked for any more.
+            if (!_disposed && _folders.Exists(run.TargetFolder) == true) Actions.OpenFolder(run.TargetFolder);
+        }
+        catch (Exception ex)
+        {
+            _error = (run.Id, $"Could not open the folder: {ex.Message}");
+        }
+        finally
+        {
+            _opening.Remove(run.Id);
+        }
+    }
+
+    private static (string, string)? Failure(string runId, string? error) => error is null ? null : (runId, error);
+
+    private static string Pill(bool on) => on ? "filter-active on" : "filter";
+
+    private static string BadgeColour(InstallRunStatus status) => status switch
+    {
+        InstallRunStatus.Completed => "history-badge-ok",
+        InstallRunStatus.Failed => "history-badge-bad",
+        InstallRunStatus.CompletedWithProblems => "history-badge-warn",
+        _ => "history-badge-muted",
+    };
+
+    // Method group, so -= removes the handler this page added.
+    public void Dispose()
+    {
+        _disposed = true;
+        Session.Changed -= OnSessionChanged;
+    }
+}

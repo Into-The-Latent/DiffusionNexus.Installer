@@ -50,7 +50,7 @@
     private (string Path, long? ReadUnder)? _remembered;
 
     // Every flow screen wears this shell and no side trip does, so rendering it is the moment to
-    // record "this is where Back on /licenses, /updates or /debug should lead". On parameters set
+    // record "this is where Back on /licenses, /updates, /history or /debug should lead". On parameters set
     // rather than on init: a route-parameter change re-uses the page instance. But only when this
     // instance has not recorded this screen yet: ChildContent counts as changed on every parent
     // render, and re-recording on a ticked checkbox after an apply would stamp a screen built from

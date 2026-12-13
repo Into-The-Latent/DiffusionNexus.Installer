@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Install history - mock-up v3</title>
+<style>
+  :root { --bg:#12161a; --panel:#1a2026; --border:#27313a; --text:#e6edf3; --muted:#8b98a5; --accent:#1fb8a6; --accent-hover:#26d4bf; --bad:#ff8f8f; --warn:#e8c67a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:#0b0e11; color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
+  .switcher { position:sticky; top:0; z-index:5; display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 16px; background:#0b0e11; border-bottom:1px solid #1d252c; }
+  .switcher span { color:var(--muted); font-size:12px; margin-right:6px; }
+  .switcher button { background:#161b20; color:var(--text); border:1px solid var(--border); border-radius:999px; padding:6px 14px; font:inherit; font-size:13px; cursor:pointer; }
+  .switcher button.on { background:var(--accent); border-color:var(--accent); color:#06231f; font-weight:600; }
+  .stage { display:none; padding:22px 16px 60px; }
+  .stage.on { display:block; }
+  .caption { max-width:1180px; margin:0 auto 14px; color:var(--muted); font-size:13.5px; line-height:1.5; }
+  .caption b { color:var(--text); }
+  .window { max-width:1180px; margin:0 auto; background:var(--bg); border:1px solid #2c3742; border-radius:10px; overflow:hidden; box-shadow:0 18px 50px rgba(0,0,0,.5); }
+  .titlebar { height:30px; background:#0e1215; display:flex; align-items:center; padding:0 12px; font-size:12px; color:var(--muted); border-bottom:1px solid #1d252c; }
+  .titlebar i { margin-left:auto; letter-spacing:14px; font-style:normal; }
+  .top-bar { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border); }
+  .top-bar .ver { font-family:Consolas,monospace; font-size:12px; color:var(--muted); margin-right:auto; }
+  .tb { padding:6px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel); color:var(--text); font-size:12.5px; font-weight:500; cursor:pointer; }
+  .tb.feedback { border-color:var(--accent); }
+  .tb.new { outline:2px dashed var(--accent); outline-offset:3px; }
+  .body { padding:26px 30px 30px; min-height:560px; }
+  .footer { border-top:1px solid var(--border); background:var(--panel); padding:10px 16px; font-size:12px; color:var(--muted); text-align:center; }
+  h1 { font-size:1.5rem; font-weight:600; margin:0 0 .3rem; }
+  h2 { font-size:1.05rem; margin:0 0 .6rem; }
+  .sub { color:var(--muted); font-size:.9rem; margin:0 0 1.2rem; }
+  .back { color:var(--muted); font-size:.85rem; text-decoration:none; display:inline-block; margin-bottom:.8rem; cursor:pointer; }
+  .back:hover { color:var(--accent); }
+  .btn { border-radius:6px; padding:.42rem .85rem; font:inherit; font-size:.84rem; font-weight:600; cursor:pointer; background:transparent; color:var(--text); border:1px solid var(--border); }
+  .btn:hover { border-color:var(--accent); color:var(--accent); }
+  .btn.primary { background:var(--accent); color:#06231f; border-color:var(--accent); }
+  .btn[disabled] { opacity:.4; cursor:default; }
+  .btn[disabled]:hover { border-color:var(--border); color:var(--text); }
+  .chips { display:flex; gap:8px; margin:0 0 14px; align-items:center; }
+  .chip { border:1px solid var(--border); border-radius:999px; padding:4px 12px; font-size:.8rem; color:var(--muted); }
+  .chip { cursor:pointer; user-select:none; } .chips .sep { width:1px; height:18px; background:var(--border); margin:0 6px; } .nomatch { color:var(--muted); font-size:.9rem; padding:18px 4px; }
+  .chip.on { border-color:var(--accent); color:var(--accent); }
+  .chips .right { margin-left:auto; color:var(--muted); font-size:.8rem; }
+  .run { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:10px; display:grid; grid-template-columns:150px 1fr auto; gap:14px; align-items:center; }
+  .run:hover { border-color:#3a4854; }
+  .when { font-size:.84rem; color:var(--muted); line-height:1.45; }
+  .when b { display:block; color:var(--text); font-weight:600; font-size:.9rem; }
+  .what .name { font-weight:600; font-size:.98rem; }
+  .what .kind { color:var(--muted); font-weight:400; font-size:.82rem; margin-left:6px; }
+  .what .folder { font-family:Consolas,monospace; font-size:.8rem; color:var(--muted); margin-top:3px; }
+  .what .msg { font-size:.86rem; margin-top:6px; }
+  .badge { display:inline-block; border-radius:5px; padding:1px 8px; font-size:.74rem; font-weight:700; margin-right:8px; text-transform:uppercase; letter-spacing:.04em; }
+  .ok { background:#103b36; color:var(--accent); } .bad { background:#3d1c1c; color:var(--bad); } .warn { background:#3a3115; color:var(--warn); } .grey { background:#252c33; color:var(--muted); }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:330px; }
+  .by { display:inline-block; margin-top:5px; border:1px solid var(--border); border-radius:4px; padding:0 6px; font-size:.72rem; color:var(--muted); } .by.studio { color:#c7b1ff; border-color:#3d3160; }
+  .gone { font-size:.74rem; color:var(--muted); width:100%; text-align:right; }
+  .note { color:var(--muted); font-size:.82rem; margin-top:14px; }
+  .mine { display:inline-block; border:1px dashed var(--warn); color:var(--warn); border-radius:4px; font-size:.68rem; padding:0 6px; margin-left:8px; text-transform:uppercase; letter-spacing:.05em; vertical-align:middle; }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px 18px; }
+  .head { display:flex; align-items:center; gap:8px; margin-bottom:8px; } .head h2 { margin:0; margin-right:auto; }
+  pre.log { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:10px 12px; margin:0; height:330px; overflow:auto; font-family:"Cascadia Mono",Consolas,monospace; font-size:.76rem; line-height:1.5; white-space:pre-wrap; }
+  table.report { width:100%; border-collapse:collapse; font-size:.82rem; }
+  .report th,.report td { text-align:left; padding:.38rem .5rem; border-bottom:1px solid var(--border); vertical-align:top; }
+  .report th { color:var(--muted); font-size:.7rem; text-transform:uppercase; letter-spacing:.06em; }
+  .facts { display:grid; grid-template-columns:130px 1fr; gap:4px 12px; font-size:.86rem; margin:0 0 14px; } .facts dt { color:var(--muted); } .facts dd { margin:0; } .mono { font-family:Consolas,monospace; font-size:.8rem; }
+  /* welcome */
+  .welcome { text-align:center; } .banner { height:120px; border-radius:10px; background:linear-gradient(120deg,#0e3a36,#13222c 60%,#1a2026); margin-bottom:18px; display:flex; align-items:center; justify-content:center; color:#3f6f69; letter-spacing:.3em; font-size:.8rem; }
+  .tiles { display:flex; gap:14px; justify-content:center; margin-top:22px; } .tile { width:170px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px; } .tile .art { height:110px; border-radius:6px; background:#222b33; margin-bottom:8px; } .tile p { margin:0; font-size:.88rem; font-weight:600; } .tile small { color:var(--muted); }
+  /* studio */
+  .studio { --bg:#232324; --panel:#181818; --border:#333; --text:#e6e6e6; --muted:#9a9a9a; background:var(--bg); color:var(--text); }
+  .studio .hdr { height:38px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 12px; gap:12px; font-size:13px; }
+  .studio .hdr .pill { margin-left:auto; border:1px solid var(--border); border-radius:999px; padding:2px 10px; font-size:11px; color:var(--muted); }
+  .studio .layout { display:grid; grid-template-columns:190px 1fr; min-height:590px; }
+  .studio .side { background:var(--panel); border-right:1px solid var(--border); padding:10px 8px; font-size:13px; display:flex; flex-direction:column; }
+  .studio .side .grp { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; margin:12px 8px 4px; }
+  .studio .side a { display:block; padding:6px 8px; border-radius:6px; color:var(--text); }
+  .studio .side a.cur { background:#26302f; color:var(--accent); }
+  .studio .side .bottom { margin-top:auto; }
+  .studio .main { padding:22px 26px; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--border); margin:10px 0 16px; }
+  .tab { padding:8px 14px; font-size:.9rem; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+  .tab.on { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .inst { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+  .inst h3 { margin:0 0 2px; font-size:1rem; } .inst .folder { font-family:Consolas,monospace; font-size:.78rem; color:var(--muted); }
+  .inst .last { font-size:.82rem; margin:10px 0; color:var(--muted); } .inst .last a { color:var(--accent); cursor:pointer; }
+  .inst .acts { justify-content:flex-start; max-width:none; }
+  .tier { display:inline-block; background:#2a2140; color:#c7b1ff; border-radius:4px; font-size:.68rem; padding:1px 7px; margin-left:8px; text-transform:uppercase; letter-spacing:.05em; vertical-align:middle; }
+  /* flow */
+  .flow { max-width:1180px; margin:0 auto; display:grid; grid-template-columns:1fr 60px 1.25fr 60px 1fr; gap:0; align-items:center; }
+  .box { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; font-size:.86rem; line-height:1.5; }
+  .box h3 { margin:0 0 6px; font-size:.95rem; } .box.sdk { border-color:var(--accent); } .box code { font-family:Consolas,monospace; font-size:.78rem; color:#b8c6d1; }
+  .box ul { margin:6px 0 0; padding-left:18px; } .box + .box { margin-top:12px; }
+  .arrow { text-align:center; color:var(--accent); font-size:26px; }
+  .col > .lbl { color:var(--muted); font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; margin:0 0 8px; }
+  .files { font-family:Consolas,monospace; font-size:.76rem; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:8px 10px; margin-top:8px; color:#b8c6d1; white-space:pre; overflow:auto; }
+</style>
+</head>
+<body>
+
+<div class="switcher">
+  <span>Mock-up v3 &middot; click through:</span>
+  <button data-s="s1" class="on">1 &middot; Installer: main screen</button>
+  <button data-s="s2">2 &middot; Installer: History</button>
+  <button data-s="s3">3 &middot; Installer: one run</button>
+  <button data-s="s4">4 &middot; Studio: Installer Manager</button>
+  <button data-s="s5">5 &middot; How it works</button>
+</div>
+
+<!-- 1 ---------------------------------------------------------------------->
+<section class="stage on" id="s1">
+  <p class="caption"><b>Where it starts.</b> One new button in the bar that every screen already carries (dashed outline = new). It is on every wizard step too, so a user can look up an old run without leaving the wizard.</p>
+  <div class="window">
+    <div class="titlebar">Easy Workload Installer<i>&#8212;&#9633;&#10005;</i></div>
+    <div class="top-bar"><span class="ver">v3.0.15</span>
+      <span class="tb feedback">Feedback</span><span class="tb new" onclick="show('s2')">History</span><span class="tb">Licences</span><span class="tb">Check for Updates</span></div>
+    <div class="body welcome">
+      <div class="banner">INTO THE LATENT</div>
+      <h1>Easy Workload Installer</h1>
+      <p class="sub">Choose which AI application you want to install.</p>
+      <div class="tiles">
+        <div class="tile"><div class="art"></div><p>ComfyUI</p><small>6 workloads</small></div>
+        <div class="tile"><div class="art"></div><p>Update ComfyUI or Download Models</p><small>For existing ComfyUI users</small></div>
+        <div class="tile"><div class="art"></div><p>Forge</p><small>straight to setup</small></div>
+        <div class="tile"><div class="art"></div><p>AI-Toolkit</p><small>straight to setup</small></div>
+      </div>
+    </div>
+    <div class="footer">Discord &middot; Patreon &middot; YouTube</div>
+  </div>
+</section>
+
+<!-- 2 ---------------------------------------------------------------------->
+<section class="stage" id="s2">
+  <p class="caption"><b>The History screen.</b> Newest first. Each row says when, what kind of run, which workload, where, and how it ended, in the same words the result screen used. <b>New in v3:</b> the pills on the right of the divider filter by the app that ran it, and they work here: click them. They combine with All / Problems, and every number is the number of rows you get. "View" opens the run (screen 3). A button that cannot work is greyed out and says why.</p>
+  <div class="window">
+    <div class="titlebar">Easy Workload Installer<i>&#8212;&#9633;&#10005;</i></div>
+    <div class="top-bar"><span class="ver">v3.0.15</span>
+      <span class="tb feedback">Feedback</span><span class="tb" style="border-color:var(--accent);color:var(--accent)">History</span><span class="tb">Licences</span><span class="tb">Check for Updates</span></div>
+    <div class="body">
+      <a class="back" onclick="show('s1')">&larr; Back</a>
+      <h1>History</h1>
+      <p class="sub">Every install, update and model download this PC has run, with its full log.</p>
+      <div class="chips"><span class="chip on">All 7</span><span class="chip">Problems 3</span><span class="right">The newest 50 runs are kept.</span></div>
+
+      <div class="run">
+        <div class="when"><b>Today, 14:32</b>took 11 min<span class="by">Easy Workload Installer</span></div>
+        <div class="what"><div><span class="name">ComfyUI &ndash; Krea 2 Turbo</span><span class="kind">Install</span></div>
+          <div class="folder">E:\AI\ComfyUI</div>
+          <div class="msg"><span class="badge ok">Complete</span>Installation complete.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div>
+      </div>
+
+      <div class="run">
+        <div class="when"><b>Today, 14:05</b>took 40 s<span class="by">Easy Workload Installer</span></div>
+        <div class="what"><div><span class="name">ComfyUI &ndash; Krea 2 Turbo</span><span class="kind">Install</span></div>
+          <div class="folder">C:\ComfyUI</div>
+          <div class="msg"><span class="badge bad">Failed</span>Installation failed: could not download Python.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn" disabled>Open folder</button><span class="gone">The folder was never created.</span></div>
+      </div>
+
+      <div class="run">
+        <div class="when"><b>Yesterday, 21:10</b>took 1 h 52 min<span class="by">Easy Workload Installer</span></div>
+        <div class="what"><div><span class="name">ComfyUI &ndash; MOSS-Image</span><span class="kind">Model download</span></div>
+          <div class="folder">E:\AI\ComfyUI\models</div>
+          <div class="msg"><span class="badge warn">Some downloads failed</span>7 of 9 files downloaded, 2 failed.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div>
+      </div>
+
+      <div class="run">
+        <div class="when"><b>8 Dec, 19:44</b>took 3 min<span class="by">Easy Workload Installer</span></div>
+        <div class="what"><div><span class="name">ComfyUI</span><span class="kind">Update</span></div>
+          <div class="folder">E:\AI\ComfyUI</div>
+          <div class="msg"><span class="badge ok">Complete</span>Update complete.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div>
+      </div>
+
+      <div class="run">
+        <div class="when"><b>6 Dec, 11:15</b>took 9 min<span class="by studio">DiffusionNexus Studio</span></div>
+        <div class="what"><div><span class="name">AI-Toolkit</span><span class="kind">Install</span></div>
+          <div class="folder">E:\AI\ai-toolkit-2</div>
+          <div class="msg"><span class="badge ok">Complete</span>Installation complete.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div>
+      </div>
+
+      <div class="run">
+        <div class="when"><b>5 Dec, 16:20</b>stopped after 6 min<span class="by">Easy Workload Installer</span></div>
+        <div class="what"><div><span class="name">AI-Toolkit</span><span class="kind">Install</span></div>
+          <div class="folder">E:\AI\ai-toolkit</div>
+          <div class="msg"><span class="badge grey">Cancelled</span>Installation cancelled.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn" disabled>Open folder</button><span class="gone">The folder no longer exists.</span></div>
+      </div>
+
+      <div class="run" style="border-style:dashed">
+        <div class="when"><b>3 Dec, 09:02</b>no end recorded<span class="by">Easy Workload Installer</span></div>
+        <div class="what"><div><span class="name">Forge Classic</span><span class="kind">Install</span><span class="mine">my addition, not in the issue</span></div>
+          <div class="folder">D:\Forge</div>
+          <div class="msg"><span class="badge grey dnf">Did not finish</span>The installer was closed or crashed during this run. The log ends where it stopped.</div></div>
+        <div class="acts"><button class="btn primary" onclick="show('s3')">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div>
+      </div>
+
+      <p class="note">Records live in a folder the installer can always write to. Deleting an install does not delete its record.</p>
+    </div>
+    <div class="footer">Discord &middot; Patreon &middot; YouTube</div>
+  </div>
+</section>
+
+<!-- 3 ---------------------------------------------------------------------->
+<section class="stage" id="s3">
+  <p class="caption"><b>One run, opened.</b> The same two columns the install screen shows while a run goes: the log on the left, the report table on the right. Here it is the failed C:\ComfyUI run that today leaves no log file at all.</p>
+  <div class="window">
+    <div class="titlebar">Easy Workload Installer<i>&#8212;&#9633;&#10005;</i></div>
+    <div class="top-bar"><span class="ver">v3.0.15</span>
+      <span class="tb feedback">Feedback</span><span class="tb" style="border-color:var(--accent);color:var(--accent)">History</span><span class="tb">Licences</span><span class="tb">Check for Updates</span></div>
+    <div class="body">
+      <a class="back" onclick="show('s2')">&larr; Back to History</a>
+      <h1 style="color:var(--bad)">Installation failed</h1>
+      <p class="sub">ComfyUI &ndash; Krea 2 Turbo &middot; Install &middot; today 14:05, took 40 s</p>
+      <dl class="facts">
+        <dt>Message</dt><dd>Installation failed: could not download Python.</dd>
+        <dt>Install folder</dt><dd class="mono">C:\ComfyUI &nbsp;<span style="color:var(--muted)">(never created)</span></dd>
+        <dt>Catalog</dt><dd>Stable v8</dd>
+        <dt>Installer</dt><dd>Easy Workload Installer 3.0.15</dd>
+      </dl>
+      <div class="split">
+        <div class="panel">
+          <div class="head"><h2>Log</h2><button class="btn">Open log</button><button class="btn">Copy log</button></div>
+<pre class="log">[14:05:02] [Info] Catalog: Stable v8
+[14:05:02] [Info] Checking prerequisites...
+[14:05:03] [Info] Git 2.47.1 found
+[14:05:03] [Info] Python 3.12 not found, downloading
+[14:05:04] [Info] GET https://www.python.org/ftp/python/3.12.8/...
+[14:05:34] [Warning] Attempt 1 failed: the connection timed out
+[14:05:41] [Warning] Attempt 2 failed: the connection timed out
+[14:05:42] [Error] Could not download Python.
+[14:05:42] [Error] Installation failed: could not download Python.</pre>
+        </div>
+        <div class="panel">
+          <div class="head"><h2>Report</h2></div>
+          <table class="report">
+            <thead><tr><th>Planned operation</th><th>Result</th><th>Comment</th></tr></thead>
+            <tbody>
+              <tr><td>Catalog: Stable v8</td><td>Success</td><td>The catalog this install reads.</td></tr>
+              <tr><td>Git</td><td>Success</td><td>2.47.1 already installed</td></tr>
+              <tr style="color:var(--bad)"><td>Python 3.12</td><td>Failed</td><td>The connection timed out</td></tr>
+              <tr style="color:var(--muted)"><td>Clone ComfyUI</td><td>NotRun</td><td>Stopped before this step</td></tr>
+              <tr style="color:var(--muted)"><td>Virtual environment</td><td>NotRun</td><td>Stopped before this step</td></tr>
+              <tr style="color:var(--muted)"><td>12 models</td><td>NotRun</td><td>Stopped before this step</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="footer">Discord &middot; Patreon &middot; YouTube</div>
+  </div>
+</section>
+
+<!-- 4 ---------------------------------------------------------------------->
+<section class="stage" id="s4">
+  <p class="caption"><b>The same data in DiffusionNexus Studio.</b> Studio's Installer Manager reads the same records, so an install made with the standalone installer shows up here without any import. What Studio adds on top is the managing (purple tag = only in Studio). Click the two tabs.</p>
+  <div class="window studio">
+    <div class="hdr">&#9776; &nbsp;DiffusionNexus Studio<span class="pill">SFW</span></div>
+    <div class="layout">
+      <div class="side">
+        <div class="grp">Train</div><a>Datasets</a>
+        <div class="grp">Library</div><a>LoRA Viewer</a><a>Gallery</a><a>Image Comparer</a>
+        <div class="grp">Create</div><a>Image Editor</a><a>Workflows</a>
+        <div class="bottom"><a class="cur">Installer Manager</a><a>Updates</a><a>Settings</a></div>
+      </div>
+      <div class="main">
+        <div style="display:flex;align-items:center"><h1 style="margin-right:auto">Installer Manager</h1><button class="btn">Add existing</button>&nbsp;<button class="btn primary">Install new</button></div>
+        <div class="tabs"><div class="tab on" data-t="t1">Installations</div><div class="tab" data-t="t2">History</div></div>
+
+        <div id="t1">
+          <div class="cards">
+            <div class="inst"><h3>ComfyUI &ndash; Krea 2 Turbo <span class="tier">Studio</span></h3><div class="folder">E:\AI\ComfyUI</div>
+              <div class="last">Installed today 14:32 with Easy Workload Installer &middot; <a onclick="tab('t2')">last run: Complete</a></div>
+              <div class="acts"><button class="btn primary">Start</button><button class="btn">Update</button><button class="btn">Repair</button><button class="btn">Open folder</button><button class="btn">Remove</button></div></div>
+            <div class="inst"><h3>AI-Toolkit <span class="tier">Studio</span></h3><div class="folder">E:\AI\ai-toolkit-2</div>
+              <div class="last">Installed 6 Dec with DiffusionNexus Studio &middot; <a onclick="tab('t2')">last run: Complete</a></div>
+              <div class="acts"><button class="btn primary">Start</button><button class="btn">Update</button><button class="btn">Repair</button><button class="btn">Open folder</button><button class="btn">Remove</button></div></div>
+          </div>
+          <p class="note">This tab is Studio's own later slice (what the old app's Installer Manager does). It is here only to show where History sits next to it.</p>
+        </div>
+
+        <div id="t2" style="display:none">
+          <div class="chips"><span class="chip on">All 7</span><span class="chip">Problems 3</span><span class="right">The newest 50 runs are kept.</span></div>
+          <div class="run"><div class="when"><b>Today, 14:32</b>took 11 min<span class="by">Easy Workload Installer</span></div>
+            <div class="what"><div><span class="name">ComfyUI &ndash; Krea 2 Turbo</span><span class="kind">Install</span></div><div class="folder">E:\AI\ComfyUI</div><div class="msg"><span class="badge ok">Complete</span>Installation complete.</div></div>
+            <div class="acts"><button class="btn primary">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div></div>
+          <div class="run"><div class="when"><b>Today, 14:05</b>took 40 s<span class="by">Easy Workload Installer</span></div>
+            <div class="what"><div><span class="name">ComfyUI &ndash; Krea 2 Turbo</span><span class="kind">Install</span></div><div class="folder">C:\ComfyUI</div><div class="msg"><span class="badge bad">Failed</span>Installation failed: could not download Python.</div></div>
+            <div class="acts"><button class="btn primary">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn" disabled>Open folder</button></div></div>
+          <div class="run"><div class="when"><b>6 Dec, 11:15</b>took 9 min<span class="by studio">DiffusionNexus Studio</span></div>
+            <div class="what"><div><span class="name">AI-Toolkit</span><span class="kind">Install</span></div><div class="folder">E:\AI\ai-toolkit-2</div><div class="msg"><span class="badge ok">Complete</span>Installation complete.</div></div>
+            <div class="acts"><button class="btn primary">View</button><button class="btn">Open log</button><button class="btn">Copy log</button><button class="btn">Open folder</button></div></div>
+          <p class="note">Same list, same rows, same pills as in the installer.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 ---------------------------------------------------------------------->
+<section class="stage" id="s5">
+  <p class="caption"><b>How it works.</b> A run writes two small files when it ends. Nothing else: no database, no index file, no service. Both apps write the same format through the same code, and each has its own screen to show it.</p>
+  <div class="flow">
+    <div class="col"><p class="lbl">Who writes</p>
+      <div class="box"><h3>Easy Workload Installer</h3>A run ends (complete, failed or cancelled). In the same place that writes today's log file, the run is handed to the recorder.</div>
+      <div class="box"><h3>DiffusionNexus Studio <span class="tier">later</span></h3>Its own installs and updates go through the same recorder.</div>
+    </div>
+    <div class="arrow">&rarr;</div>
+    <div class="col"><p class="lbl">One recorder, one folder</p>
+      <div class="box sdk"><h3>Run history (in the SDK both apps use)</h3>
+        <ul><li>writes the summary and the log</li><li>deletes the oldest past 50</li><li>never throws: a locked or missing folder costs the record, never the install</li></ul>
+        <div class="files">%LocalAppData%\ITL-Shared\install-history\
+  2026-12-11_14-05-02_7c1e.json      summary + report rows
+  2026-12-11_14-05-02_7c1e.log.txt   the full log
+  2026-12-11_14-32-40_a93f.json
+  2026-12-11_14-32-40_a93f.log.txt</div>
+      </div>
+      <div class="box"><h3>Unchanged</h3>The log copy inside the install folder is still written where it is written today.</div>
+    </div>
+    <div class="arrow">&rarr;</div>
+    <div class="col"><p class="lbl">Who reads</p>
+      <div class="box"><h3>Installer: History screen</h3>List, View, Open log, Copy log, Open folder.</div>
+      <div class="box"><h3>Studio: Installer Manager</h3>The same list as a tab, next to Start / Update / Repair / Remove.</div>
+    </div>
+  </div>
+</section>
+
+<script>
+  function show(id){ document.querySelectorAll('.stage').forEach(s=>s.classList.toggle('on',s.id===id)); document.querySelectorAll('.switcher button').forEach(b=>b.classList.toggle('on',b.dataset.s===id)); window.scrollTo(0,0); }
+  function tab(id){ ['t1','t2'].forEach(t=>document.getElementById(t).style.display=t===id?'':'none'); document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.t===id)); }
+  document.querySelectorAll('.switcher button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.s)));
+  document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>tab(t.dataset.t)));
+  // The filter pills: status (All / Problems) and app. Each number is the rows that click would show.
+  function setupHistory(root){
+    const rows=[...root.querySelectorAll('.run')], chips=root.querySelector('.chips');
+    const none=document.createElement('p'); none.className='nomatch'; none.textContent='No runs match these filters.'; chips.after(none);
+    let st='all', by='all';
+    const origin=r=>r.querySelector('.by').textContent;
+    const prob=r=>!!r.querySelector('.badge.bad,.badge.warn,.badge.dnf');
+    const origins=[...new Set(rows.map(origin))];
+    function draw(){
+      const okBy=r=>by==='all'||origin(r)===by, okSt=r=>st==='all'||prob(r), n=f=>rows.filter(f).length;
+      rows.forEach(r=>r.style.display=okBy(r)&&okSt(r)?'':'none');
+      none.style.display=n(r=>okBy(r)&&okSt(r))?'none':'';
+      let h=`<span class="chip ${st==='all'?'on':''}" data-st="all">All ${n(okBy)}</span><span class="chip ${st==='prob'?'on':''}" data-st="prob">Problems ${n(r=>okBy(r)&&prob(r))}</span>`;
+      if(origins.length>1) h+=`<span class="sep"></span><span class="chip ${by==='all'?'on':''}" data-by="all">All apps ${n(okSt)}</span>`+origins.map(o=>`<span class="chip ${by===o?'on':''}" data-by="${o}">${o} ${n(r=>origin(r)===o&&okSt(r))}</span>`).join('');
+      chips.innerHTML=h+'<span class="right">The newest 50 runs are kept.</span>';
+      chips.querySelectorAll('[data-st]').forEach(c=>c.onclick=()=>{st=c.dataset.st;draw();});
+      chips.querySelectorAll('[data-by]').forEach(c=>c.onclick=()=>{by=c.dataset.by;draw();});
+    }
+    draw();
+  }
+  setupHistory(document.querySelector('#s2 .body')); setupHistory(document.getElementById('t2'));
+  if (location.hash && document.getElementById(location.hash.slice(1))) show(location.hash.slice(1));
+</script>
+</body>
+</html>

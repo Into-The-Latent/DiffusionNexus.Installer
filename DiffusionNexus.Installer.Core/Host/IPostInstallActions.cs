@@ -1,11 +1,11 @@
 namespace DiffusionNexus.Installer.Core.Host;
 
 /// <summary>
-/// The three things the buttons at the end of an install do outside the installer's own UI: show
-/// the folder, start what was installed, and close the installer.
+/// What the buttons of a finished install, and of its row in the history, do outside the installer's
+/// own UI: show the folder, open its log, start what was installed, and close the installer.
 ///
-/// Behind an interface because all three leave the process — two start one, the third ends this
-/// one — so the Install screen could otherwise only be tested by actually doing those things.
+/// Behind an interface because all of them leave the process — three start one, the last ends this
+/// one — so those screens could otherwise only be tested by actually doing those things.
 /// </summary>
 public interface IPostInstallActions
 {
@@ -18,6 +18,9 @@ public interface IPostInstallActions
 
     /// <summary>Opens <paramref name="folderPath"/> in the system file manager. Throws if it cannot.</summary>
     void OpenFolder(string folderPath);
+
+    /// <summary>Opens <paramref name="filePath"/> with the program Windows uses for it. Throws if it cannot.</summary>
+    void OpenFile(string filePath);
 
     /// <summary>Starts the installed app via its launcher script. Throws if it cannot.</summary>
     void LaunchApp(string launcherScriptPath);

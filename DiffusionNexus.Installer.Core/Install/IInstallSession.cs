@@ -57,6 +57,12 @@ public interface IInstallSession
     string? LogFilePath { get; }
 
     /// <summary>
+    /// The id of the install history's record of the current or most recent run (#51), or null before
+    /// any run and when the run was not recorded.
+    /// </summary>
+    string? HistoryRunId { get; }
+
+    /// <summary>
     /// The whole buffer and how many older lines it has dropped this run, taken together under one
     /// lock -- for "Copy log", which is usable mid-install while lines are still being dropped. The
     /// count is zero for every run short enough to fit; when it is not, the copied text says so,
