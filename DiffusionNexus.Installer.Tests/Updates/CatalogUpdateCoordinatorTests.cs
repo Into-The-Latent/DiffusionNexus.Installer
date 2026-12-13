@@ -2671,23 +2671,83 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         coordinator.PendingSwitch.Warning.Version.Should().Be(6, "a manifest that is older for one section is not the release to name");
     }
 
-    // Review round 1: under another hash recipe the SDK compares versions alone, in the check after the switch too.
+    /// <summary>A release whose manifest is hashed under a recipe this SDK does not compute: the SDK compares versions alone.</summary>
+    private static CatalogUpdateCheck UnderAnotherHashRecipe(CatalogUpdateCheck release)
+    {
+        release.Remote!.HashVersion = CatalogManifestBuilder.CurrentHashVersion + 1;
+        return release;
+    }
+
+    // Review rounds 1 and 2: under another hash recipe the SDK compares versions alone, in the check after the
+    // switch too. Which items the release has it still tells; a change of content under one version it does not.
     [Fact]
-    public async Task A_manifest_under_another_hash_recipe_brings_nothing_back()
+    public async Task Under_another_hash_recipe_a_missing_entry_the_release_has_still_comes_back()
     {
         var options = PreviewFolderLacksWan();
-        _service.NextPreview = channel =>
-        {
-            var release = Release(channel, 8);
-            release.Remote!.HashVersion = CatalogManifestBuilder.CurrentHashVersion + 1;
-            return release;
-        };
+        _service.NextPreview = channel => UnderAnotherHashRecipe(Release(channel, 8));
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        Settle(coordinator);
+
+        coordinator.PendingSwitch.Should().BeNull("the check after the switch offers Wan as added, whatever the recipe");
+        VerifySaved("Preview");
+    }
+
+    [Fact]
+    public async Task Under_another_hash_recipe_a_change_of_content_stays_the_folders_answer()
+    {
+        _saved.CatalogChannel = "Stable";
+        var options = Shared();
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 7, CatalogChannel.Stable, "Krea");
+        var previewFolder = options.WriteFolderFor(CatalogChannel.Preview, 1);
+        WriteCatalog(previewFolder, 6, CatalogChannel.Preview, "Krea");
+        // Preview's folder holds another Krea under the same version: by versions alone nobody can tell whether
+        // the release has the user's, and the check after the switch would not offer it.
+        var krea = Path.Combine(previewFolder, CatalogSchema.WorkloadsDirectory, "Krea", CatalogSchema.WorkloadFileName);
+        File.WriteAllText(krea, File.ReadAllText(krea).Replace("\"isReleaseConfig\": true", "\"isReleaseConfig\": true, \"description\": \"other\""));
+        _service.NextPreview = channel => UnderAnotherHashRecipe(Release(channel, 7));
         using var coordinator = Create(options);
 
         await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
 
-        coordinator.PendingSwitch!.Warning!.Removed.Should().Equal("Wan");
+        coordinator.PendingSwitch!.Warning!.ChangesText.Should().Be("changes 1 workload");
+    }
+
+    // Review round 2: the section still held against the release shows its entry as the release has it, and
+    // the question names the folder's version, because the manifest is not the release for the other section.
+    [Fact]
+    public async Task With_the_workflows_older_a_workload_the_release_changes_is_shown_as_the_release_has_it()
+    {
+        var options = PreviewFolderLacksWan();
+        SavePreviewState(options.WriteFolderFor(CatalogChannel.Preview, 1), workloadsAfterManifest: TimeSpan.FromDays(-1), workflowsAfterManifest: TimeSpan.FromDays(1));
+        _service.NextPreview = channel => Release(channel, 7, new WorkloadChange(IdOf("Wan"), "Wan", ChangeKind.Updated, "V1.0", "V1.1"));
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+
+        coordinator.PendingSwitch!.Preview.Workloads.Should().ContainSingle().Which.ToVersion.Should().Be("V1.1");
+        coordinator.PendingSwitch.Warning!.ChangesText.Should().Be("changes 1 workload");
         coordinator.PendingSwitch.Warning.Version.Should().Be(6);
+    }
+
+    // Review round 2: only a comparison that would ask is worth a request, not any difference between the folders.
+    [Fact]
+    public async Task Folders_that_differ_only_by_what_the_target_adds_ask_the_release_nothing()
+    {
+        _saved.CatalogChannel = "Stable";
+        var options = Shared();
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 6, CatalogChannel.Stable, "Krea");
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Preview, 1), 7, CatalogChannel.Preview, "Krea", "Wan");
+        _service.NextPreview = _ => throw new InvalidOperationException("no request expected");
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        Settle(coordinator);
+
+        coordinator.PendingSwitch.Should().BeNull();
+        _service.PreviewedSwitches.Should().BeEmpty();
+        VerifySaved("Preview");
     }
 
     [Fact]
@@ -2786,6 +2846,8 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         coordinator.Phase.Should().Be(CatalogUpdatePhase.Checking);
         coordinator.PendingSwitch.Should().BeNull();
         (await coordinator.SetAutoApplyAsync(true)).Should().BeFalse("refused like during any switch");
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        _service.PreviewedSwitches.Should().ContainSingle("a second switch is refused while the first one asks");
         VerifyNothingSaved();
 
         hold.SetResult();

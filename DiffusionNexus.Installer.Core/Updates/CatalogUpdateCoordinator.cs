@@ -764,8 +764,10 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
     /// when the release differs from what the user has now too, and then as the release has it. Added entries
     /// stay as they are; what only the release changes is the update notice's to show, as for any update.
     /// The switch still lands on the folder and downloads nothing (#56). Never throws: when the release
-    /// cannot be asked, or is not what the check after the switch will offer (a manifest older than a
-    /// section of the folder, for that section; another hash recipe), the folder comparison stands.
+    /// cannot be asked, the folder comparison stands. So does a section's part of it when the manifest is
+    /// older than what the folder holds of that section, and a single entry's when the release comparison
+    /// cannot speak for it (it contradicts the folders, or it compares versions alone and the folders found
+    /// a change of content).
     /// </summary>
     private async Task<(CatalogUpdateCheck Check, int? ReleaseVersion)> WithoutWhatTheReleaseBringsBackAsync(
         CatalogUpdateCheck ofFolder, CatalogChannel from, CatalogChannel target, CancellationToken ct)
@@ -782,14 +784,9 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
                 return (ofFolder, null);
             }
 
-            if (remote.HashVersion is { } recipe && recipe != CatalogManifestBuilder.CurrentHashVersion)
-            {
-                // Under another hash recipe the SDK compares versions alone, here and in the check after the switch:
-                // neither sees a change of content the folders' hashes found, so nothing would bring it back.
-                _logger.LogInformation("Catalog channel preview: the {Channel} manifest is hashed under recipe {Recipe}, which this installer does not compute; the folders decide",
-                    target, recipe);
-                return (ofFolder, null);
-            }
+            // Under another hash recipe the SDK compares versions alone, here and in the check after the switch. Which
+            // items a release has, and their versions, it still tells; a change of content under one version it does not.
+            var hashesComparable = remote.HashVersion is null || remote.HashVersion == CatalogManifestBuilder.CurrentHashVersion;
 
             // Per section, as the SDK's check of a folder decides it: the manifest a cache still serves from before
             // the release that section holds. The check after the switch offers nothing of it for that section.
@@ -807,9 +804,9 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             // By the release's own index: a release entry counts for the installer as that comparison flags it.
             var counted = release.For(_audience);
             var workloads = workloadsOlder ? whole.Workloads
-                : Left(whole.Workloads, release.Workloads, counted.Workloads, w => w.Id, w => w.Kind);
+                : Left(whole.Workloads, release.Workloads, counted.Workloads, w => w.Id, w => w.Kind, hashesComparable);
             var workflows = workflowsOlder ? whole.Workflows
-                : Left(whole.Workflows, release.Workflows, counted.Workflows, w => w.Id, w => w.Kind);
+                : Left(whole.Workflows, release.Workflows, counted.Workflows, w => w.Id, w => w.Kind, hashesComparable);
             // On the whole check, then filtered: For always starts from the unfiltered one.
             var real = (whole with
             {
@@ -835,7 +832,7 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             applied is { Channel: { } from, GeneratedAt: { } at } && from == channel && remote.GeneratedAt < at;
 
         // What is left of one section's folder comparison once the release is known.
-        static IReadOnlyList<T> Left<T>(IReadOnlyList<T> folder, IReadOnlyList<T> release, IReadOnlyList<T> counted, Func<T, Guid> id, Func<T, ChangeKind> kind)
+        static IReadOnlyList<T> Left<T>(IReadOnlyList<T> folder, IReadOnlyList<T> release, IReadOnlyList<T> counted, Func<T, Guid> id, Func<T, ChangeKind> kind, bool hashesComparable)
             where T : class
         {
             var left = new List<T>();
@@ -843,8 +840,13 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             {
                 if (kind(entry) == ChangeKind.Added) { left.Add(entry); continue; }
                 var inRelease = release.FirstOrDefault(r => id(r) == id(entry));
-                // The release has it as the user has it now: the update brings it back.
-                if (inRelease is null) continue;
+                if (inRelease is null)
+                {
+                    // The release has it as the user has it now: the update brings it back. By versions alone that
+                    // is not known of a changed entry, and the check after the switch would not offer it either.
+                    if (!hashesComparable && kind(entry) == ChangeKind.Updated) left.Add(entry);
+                    continue;
+                }
                 // "Added" for something the user has: the folder being left changed between the two comparisons
                 // (the app shares it). They no longer describe one state, so the folders' answer stands.
                 if (kind(inRelease) == ChangeKind.Added) { left.Add(entry); continue; }
