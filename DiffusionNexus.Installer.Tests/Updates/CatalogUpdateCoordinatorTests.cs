@@ -2712,6 +2712,34 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
 
         coordinator.PendingSwitch!.Warning!.ChangesText.Should().Be("changes 1 workload");
+        var row = coordinator.PendingSwitch.Preview.Workloads.Should().ContainSingle().Which;
+        row.Kind.Should().Be(ChangeKind.Updated);
+        row.FromVersion.Should().Be(row.ToVersion, "the folders' own entry: one version, other content");
+        coordinator.PendingSwitch.Warning.Version.Should().Be(7, "the release was compared, and by its versions it keeps this change");
+    }
+
+    // Review round 3: where the folders hold two versions, the check after the switch sees it by versions alone too.
+    [Fact]
+    public async Task Under_another_hash_recipe_an_older_version_in_the_folder_comes_back_with_the_release()
+    {
+        _saved.CatalogChannel = "Stable";
+        var options = Shared();
+        WriteCatalog(options.WriteFolderFor(CatalogChannel.Stable, 1), 7, CatalogChannel.Stable, "Krea");
+        var previewFolder = options.WriteFolderFor(CatalogChannel.Preview, 1);
+        WriteCatalog(previewFolder, 6, CatalogChannel.Preview, "Krea");
+        // Preview's folder holds Krea in another version than the user's; its release has the user's version,
+        // so the release comparison names nothing and the check after the switch offers it.
+        var krea = Path.Combine(previewFolder, CatalogSchema.WorkloadsDirectory, "Krea", CatalogSchema.WorkloadFileName);
+        File.WriteAllText(krea, File.ReadAllText(krea).Replace("\"version\": 1", "\"version\": 2"));
+        _service.NextPreview = channel => UnderAnotherHashRecipe(Release(channel, 7));
+        using var coordinator = Create(options);
+
+        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        Settle(coordinator);
+
+        coordinator.PendingSwitch.Should().BeNull();
+        _service.PreviewedSwitches.Should().ContainSingle("the folders differed, so the release was asked");
+        VerifySaved("Preview");
     }
 
     // Review round 2: the section still held against the release shows its entry as the release has it, and
@@ -2846,8 +2874,10 @@ public sealed class CatalogUpdateCoordinatorTests : IDisposable
         coordinator.Phase.Should().Be(CatalogUpdatePhase.Checking);
         coordinator.PendingSwitch.Should().BeNull();
         (await coordinator.SetAutoApplyAsync(true)).Should().BeFalse("refused like during any switch");
-        await coordinator.SwitchChannelAsync(CatalogChannel.Preview);
-        _service.PreviewedSwitches.Should().ContainSingle("a second switch is refused while the first one asks");
+        // Not awaited outright: a second switch that got through would wait on the hold, and the test with it.
+        var second = coordinator.SwitchChannelAsync(CatalogChannel.Preview);
+        (await Task.WhenAny(second, Task.Delay(5000))).Should().BeSameAs(second, "a second switch is refused at once while the first one asks");
+        _service.PreviewedSwitches.Should().ContainSingle();
         VerifyNothingSaved();
 
         hold.SetResult();

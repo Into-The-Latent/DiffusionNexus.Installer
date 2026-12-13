@@ -804,9 +804,9 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             // By the release's own index: a release entry counts for the installer as that comparison flags it.
             var counted = release.For(_audience);
             var workloads = workloadsOlder ? whole.Workloads
-                : Left(whole.Workloads, release.Workloads, counted.Workloads, w => w.Id, w => w.Kind, hashesComparable);
+                : Left(whole.Workloads, release.Workloads, counted.Workloads, w => w.Id, w => w.Kind, w => w.FromVersion == w.ToVersion, hashesComparable);
             var workflows = workflowsOlder ? whole.Workflows
-                : Left(whole.Workflows, release.Workflows, counted.Workflows, w => w.Id, w => w.Kind, hashesComparable);
+                : Left(whole.Workflows, release.Workflows, counted.Workflows, w => w.Id, w => w.Kind, w => w.FromVersion == w.ToVersion, hashesComparable);
             // On the whole check, then filtered: For always starts from the unfiltered one.
             var real = (whole with
             {
@@ -814,10 +814,11 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
                 Workloads = workloads,
                 Workflows = workflows,
             }).For(_audience);
-            _logger.LogInformation("Catalog channel preview against the {Channel} release v{Remote}: {Workloads} workload / {Workflows} workflow changes for the installer are left ({Before} / {BeforeWorkflows} between the folders){Older}",
+            _logger.LogInformation("Catalog channel preview against the {Channel} release v{Remote}: {Workloads} workload / {Workflows} workflow changes for the installer are left ({Before} / {BeforeWorkflows} between the folders){Older}{Recipe}",
                 target, remote.CatalogVersion, real.Workloads.Count, real.Workflows.Count, ofFolder.Workloads.Count, ofFolder.Workflows.Count,
                 workloadsOlder ? "; the manifest is older than the folder's workloads, which the folders decide"
-                : workflowsOlder ? "; the manifest is older than the folder's workflows, which the folders decide" : string.Empty);
+                : workflowsOlder ? "; the manifest is older than the folder's workflows, which the folders decide" : string.Empty,
+                hashesComparable ? string.Empty : $"; compared by versions alone, the manifest is hashed under recipe {remote.HashVersion}");
             // A manifest that is older for one section is not the release the question could name.
             return (real, workloadsOlder || workflowsOlder ? null : remote.CatalogVersion);
         }
@@ -832,7 +833,8 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
             applied is { Channel: { } from, GeneratedAt: { } at } && from == channel && remote.GeneratedAt < at;
 
         // What is left of one section's folder comparison once the release is known.
-        static IReadOnlyList<T> Left<T>(IReadOnlyList<T> folder, IReadOnlyList<T> release, IReadOnlyList<T> counted, Func<T, Guid> id, Func<T, ChangeKind> kind, bool hashesComparable)
+        static IReadOnlyList<T> Left<T>(IReadOnlyList<T> folder, IReadOnlyList<T> release, IReadOnlyList<T> counted,
+            Func<T, Guid> id, Func<T, ChangeKind> kind, Func<T, bool> sameVersion, bool hashesComparable)
             where T : class
         {
             var left = new List<T>();
@@ -843,8 +845,10 @@ public sealed class CatalogUpdateCoordinator : ICatalogUpdateCoordinator, IDispo
                 if (inRelease is null)
                 {
                     // The release has it as the user has it now: the update brings it back. By versions alone that
-                    // is not known of a changed entry, and the check after the switch would not offer it either.
-                    if (!hashesComparable && kind(entry) == ChangeKind.Updated) left.Add(entry);
+                    // only says the release has the user's version. Where the folders hold two versions, the check
+                    // after the switch sees that too and offers it. Where they hold one version with other content,
+                    // nobody can tell whose the release has, and nothing would be offered: the folders' answer stands.
+                    if (!hashesComparable && kind(entry) == ChangeKind.Updated && sameVersion(entry)) left.Add(entry);
                     continue;
                 }
                 // "Added" for something the user has: the folder being left changed between the two comparisons
