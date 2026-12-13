@@ -31,6 +31,15 @@ public class TopBarTests : BunitContext
     }
 
     [Fact]
+    public void The_bar_links_to_the_history()
+    {
+        var cut = Render<TopBar>();
+
+        cut.Find("a[href='/history']").TextContent.Should().Be("History");
+        cut.FindAll("a").Select(a => a.GetAttribute("href")).Should().ContainInConsecutiveOrder("/history", "/licenses");
+    }
+
+    [Fact]
     public void Shows_the_app_version_the_rest_of_the_app_shows()
     {
         var cut = Render<TopBar>();

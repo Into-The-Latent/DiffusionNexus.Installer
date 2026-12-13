@@ -4,7 +4,7 @@ using DiffusionNexus.Installer.Core.Wizard;
 namespace DiffusionNexus.Installer.Electron.Services;
 
 /// <summary>
-/// Where "Back" on a side trip (/licenses, /updates, /debug) leads: the last screen of the install
+/// Where "Back" on a side trip (/licenses, /updates, /history, /debug) leads: the last screen of the install
 /// flow the user was on, rather than always the welcome screen.
 ///
 /// The top bar is on every flow screen, so a user can open Licences from the middle of a running

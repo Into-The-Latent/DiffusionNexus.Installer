@@ -2347,3 +2347,160 @@ a.choice-card:hover {
 .panel-head-actions .panel-hint {
     margin: 0;
 }
+
+/* --- history -------------------------------------------------------------- */
+
+/* Wider than the other side trips: a row carries its actions beside its text. .page holds the width
+   for every page without a shell, and a child cannot undo a parent's max-width. */
+.page:has(> .history-shell) {
+    max-width: 1100px;
+}
+
+.history-shell {
+    max-width: none;
+}
+
+.history-shell header {
+    margin-bottom: 1.2rem;
+}
+
+.history-filters {
+    margin-bottom: .9rem;
+}
+
+.history-divider {
+    width: 1px;
+    height: 1.1rem;
+    margin-inline: .3rem;
+    background: var(--border);
+}
+
+.history-limit {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: .8rem;
+}
+
+/* When, what, actions. The middle track may shrink below its longest word, or a deep folder path
+   would push the buttons out of the window. */
+.history-row {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+    gap: .4rem .9rem;
+    align-items: center;
+    padding: .9rem 1rem;
+    margin-bottom: .65rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.history-row > .validation-error {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-align: right;
+}
+
+.history-when {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    color: var(--muted);
+    font-size: .84rem;
+    line-height: 1.45;
+}
+
+.history-when b {
+    color: var(--text);
+    font-size: .9rem;
+}
+
+.history-app {
+    margin-top: .3rem;
+    padding: 0 .4rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: .72rem;
+}
+
+.history-app-other {
+    color: #c7b1ff;
+    border-color: #3d3160;
+}
+
+.history-name {
+    font-weight: 600;
+}
+
+.history-kind {
+    margin-left: .4rem;
+    color: var(--muted);
+    font-size: .82rem;
+}
+
+.history-folder {
+    display: block;
+    margin-top: .2rem;
+    color: var(--muted);
+    font-size: .8rem;
+    overflow-wrap: anywhere;
+}
+
+.history-outcome {
+    margin-top: .4rem;
+    font-size: .86rem;
+    overflow-wrap: anywhere;
+}
+
+.history-badge {
+    display: inline-block;
+    margin-right: .5rem;
+    padding: .05rem .5rem;
+    border-radius: 5px;
+    font-size: .76rem;
+    font-weight: 700;
+}
+
+.history-badge-ok {
+    background: #103b36;
+    color: var(--accent);
+}
+
+.history-badge-bad {
+    background: #3d1c1c;
+    color: #ff8f8f;
+}
+
+.history-badge-warn {
+    background: #3a3115;
+    color: #e8c67a;
+}
+
+.history-badge-muted {
+    background: #252c33;
+    color: var(--muted);
+}
+
+.history-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .4rem;
+    max-width: 21rem;
+}
+
+.history-actions a {
+    text-decoration: none;
+}
+
+.history-actions .panel-hint {
+    margin: 0;
+}
+
+.history-reason {
+    width: 100%;
+    color: var(--muted);
+    font-size: .75rem;
+    text-align: right;
+}
