@@ -71,7 +71,8 @@ public class WelcomeScriptFailureTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".software-card").Should().HaveCount(3));
         cut.Find(".jukebox-track").Should().NotBeNull();
 
-        // Only the buttons are lost -- and they say so rather than sitting there looking live.
+        // Only the buttons are lost -- and they say so rather than sitting there looking live:
+        // both are dim until the script reports, and this one never does.
         cut.WaitForAssertion(() =>
             cut.FindAll(".jukebox-arrow").Should().OnlyContain(a => a.HasAttribute("disabled")));
     }

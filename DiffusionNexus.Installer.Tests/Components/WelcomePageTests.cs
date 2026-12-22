@@ -49,11 +49,11 @@ public class WelcomePageTests : BunitContext
     private readonly BunitJSModuleInterop _jukebox;
 
     /// <summary>
-    /// Plays the part of jukebox.js reporting an edge state, which is the only way the page ever
-    /// learns one: a wheel, a resize and a button click all arrive here.
+    /// Plays the part of jukebox.js reporting what is hidden on each side, which is the only way
+    /// the page ever learns it: a wheel, a resize and a button click all arrive here.
     /// </summary>
-    private static Task Report(IRenderedComponent<Welcome> cut, bool atStart, bool atEnd) =>
-        cut.InvokeAsync(() => cut.Instance.OnEdgesChanged(new JukeboxEdges(atStart, atEnd)));
+    private static Task Report(IRenderedComponent<Welcome> cut, int hiddenBefore, int hiddenAfter) =>
+        cut.InvokeAsync(() => cut.Instance.OnEdgesChanged(new JukeboxEdges(hiddenBefore, hiddenAfter)));
 
     private static InstallationConfiguration Workload(RepositoryType software, string name) => new()
     {
@@ -264,10 +264,10 @@ public class WelcomePageTests : BunitContext
 
         cut.WaitForAssertion(() => JSInterop.Invocations["observe"].Should().ContainSingle());
 
-        // Until the browser says otherwise the strip is against its left edge, which is the one
-        // thing true of every strip before it has been measured.
-        cut.FindAll(".jukebox-arrow")[0].HasAttribute("disabled").Should().BeTrue();
-        cut.FindAll(".jukebox-arrow")[1].HasAttribute("disabled").Should().BeFalse();
+        // Until the browser has counted, nothing is known to be hidden on either side, so neither
+        // arrow may claim that something is.
+        cut.FindAll(".jukebox-arrow").Should().HaveCount(2).And.OnlyContain(a => a.HasAttribute("disabled"));
+        cut.FindAll(".jukebox-arrow-count").Should().BeEmpty();
     }
 
     [Fact]
@@ -280,9 +280,10 @@ public class WelcomePageTests : BunitContext
         var cut = Render<Welcome>();
         cut.WaitForAssertion(() => cut.FindAll(".jukebox-arrow").Should().HaveCount(2));
 
-        await Report(cut, atStart: true, atEnd: true);
+        await Report(cut, hiddenBefore: 0, hiddenAfter: 0);
 
         cut.FindAll(".jukebox-arrow").Should().OnlyContain(a => a.HasAttribute("disabled"));
+        cut.FindAll(".jukebox-arrow-count").Should().BeEmpty();
     }
 
     [Fact]
@@ -295,10 +296,64 @@ public class WelcomePageTests : BunitContext
         var cut = Render<Welcome>();
         cut.WaitForAssertion(() => cut.FindAll(".jukebox-arrow").Should().HaveCount(2));
 
-        await Report(cut, atStart: false, atEnd: true);
+        await Report(cut, hiddenBefore: 1, hiddenAfter: 0);
 
         cut.FindAll(".jukebox-arrow")[0].HasAttribute("disabled").Should().BeFalse();
         cut.FindAll(".jukebox-arrow")[1].HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_arrow_says_how_many_apps_are_hidden_on_its_side()
+    {
+        // The number is the hint that something is there at all: a wide window shows six whole
+        // tiles and nothing of the seventh.
+        Arrange(Workload(RepositoryType.ComfyUI, "Krea-2-Turbo"), Workload(RepositoryType.Fooocus, "Fooocus"));
+        var cut = Render<Welcome>();
+        cut.WaitForAssertion(() => cut.FindAll(".jukebox-arrow").Should().HaveCount(2));
+
+        await Report(cut, hiddenBefore: 0, hiddenAfter: 2);
+
+        var arrows = cut.FindAll(".jukebox-arrow");
+        arrows[1].QuerySelector(".jukebox-arrow-count")!.TextContent.Trim().Should().Be("+2");
+        arrows[1].GetAttribute("aria-label").Should().Be("More software, 2 hidden");
+        arrows[1].QuerySelector(".jukebox-arrow-count")!.GetAttribute("aria-hidden").Should().Be("true");
+        arrows[0].QuerySelector(".jukebox-arrow-count").Should().BeNull("a dim arrow carries no number");
+        arrows[0].GetAttribute("aria-label").Should().Be("Previous software");
+        arrows[0].HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_number_follows_the_strip_and_goes_when_everything_fits()
+    {
+        Arrange(Workload(RepositoryType.ComfyUI, "Krea-2-Turbo"), Workload(RepositoryType.Fooocus, "Fooocus"));
+        var cut = Render<Welcome>();
+        cut.WaitForAssertion(() => cut.FindAll(".jukebox-arrow").Should().HaveCount(2));
+
+        await Report(cut, hiddenBefore: 0, hiddenAfter: 2);
+        await Report(cut, hiddenBefore: 1, hiddenAfter: 1);
+
+        cut.FindAll(".jukebox-arrow-count").Select(c => c.TextContent.Trim()).Should().Equal("+1", "+1");
+        cut.FindAll(".jukebox-arrow")[0].GetAttribute("aria-label").Should().Be("Previous software, 1 hidden");
+
+        // A widened window: nothing is hidden any more, so nothing may still claim it.
+        await Report(cut, hiddenBefore: 0, hiddenAfter: 0);
+
+        cut.FindAll(".jukebox-arrow-count").Should().BeEmpty();
+        cut.FindAll(".jukebox-arrow").Should().OnlyContain(a => a.HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task A_count_below_zero_is_no_count()
+    {
+        // The script never sends one. If a later edit makes it, "+-1" must not reach the screen.
+        Arrange(Workload(RepositoryType.Fooocus, "Fooocus"));
+        var cut = Render<Welcome>();
+        cut.WaitForAssertion(() => cut.FindAll(".jukebox-arrow").Should().HaveCount(2));
+
+        await Report(cut, hiddenBefore: -1, hiddenAfter: 0);
+
+        cut.FindAll(".jukebox-arrow-count").Should().BeEmpty();
+        cut.FindAll(".jukebox-arrow").Should().OnlyContain(a => a.HasAttribute("disabled"));
     }
 
     [Fact]
@@ -317,21 +372,26 @@ public class WelcomePageTests : BunitContext
     }
 
     [Fact]
-    public void Clicking_an_arrow_pages_the_strip_in_that_direction()
+    public async Task Clicking_an_arrow_pages_the_strip_in_that_direction()
     {
         Arrange(
             Workload(RepositoryType.ComfyUI, "Krea-2-Turbo"),
             Workload(RepositoryType.Fooocus, "Fooocus"));
 
         var cut = Render<Welcome>();
-        cut.WaitForAssertion(() => cut.FindAll(".jukebox-arrow")[1].HasAttribute("disabled").Should().BeFalse());
+        cut.WaitForAssertion(() => JSInterop.Invocations["observe"].Should().ContainSingle());
+
+        // Something hidden on both sides, or an arrow is disabled and there is nothing to click.
+        await Report(cut, hiddenBefore: 1, hiddenAfter: 1);
 
         cut.FindAll(".jukebox-arrow")[1].Click();
+        cut.FindAll(".jukebox-arrow")[0].Click();
 
-        // 1 is forward, which is the direction the module's `step` expects. The page deliberately
-        // applies no edge state of its own here: the scroll is smooth and has not landed yet, so
-        // anything read now would be the position being left, not the one being reached.
-        JSInterop.Invocations["step"].Single().Arguments[1].Should().Be(1);
+        // 1 is forward and -1 is back, which are the directions the module's `step` expects. The
+        // page deliberately applies no counts of its own here: the scroll is smooth and has not
+        // landed yet, so anything read now would be the position being left, not the one being
+        // reached.
+        JSInterop.Invocations["step"].Select(i => i.Arguments[1]).Should().Equal(1, -1);
     }
 
     [Fact]

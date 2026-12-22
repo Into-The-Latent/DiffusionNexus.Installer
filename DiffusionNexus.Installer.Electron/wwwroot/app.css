@@ -1548,13 +1548,14 @@ progress {
 
    Each clamp is a real three-way decision: the floor is what still works in the 900x650 window the
    app refuses to go below, the middle term tracks the window, and the ceiling is arithmetic --
-   the column caps at 1800px, of which 136px goes to padding, arrows and their gaps, leaving
-   1664px of track; six tiles and five 14px gaps fit that at 264px each. Any larger and the widest
-   window overflows a strip that had room to spare. 14vw reaches that ceiling at about 1890px, so
-   every window from roughly 1600px up shows all six at once -- which is where the arrows have
-   nothing left to do and say so by dimming. */
+   the column caps at 1800px, of which 48px goes to padding and 132px to the arrows and their
+   gaps, leaving 1620px of track; six tiles of 256px with their 2px of border and five 14px gaps
+   are 1618px. Any larger and the widest window cuts the sixth tile off. 14vw reaches that ceiling
+   at about 1830px, and every window from roughly 1650px up shows six whole tiles. The strip holds
+   seven: they are kept big rather than shrunk until all of them fit, and the arrow counts the
+   rest. */
 .welcome {
-    --tile: clamp(190px, 14vw, 264px);
+    --tile: clamp(190px, 14vw, 256px);
     --welcome-gap: clamp(12px, 1.8vh, 26px);
 
     flex: 1;
@@ -1633,12 +1634,16 @@ progress {
 /* ---------- Software strip ("jukebox") ---------- */
 
 /* Arrows in their own columns rather than floated over the track: overlaying them covers the
-   artwork of the first and last visible tile, which is the one thing the tile is for. */
+   artwork of the first and last visible tile, which is the one thing the tile is for.
+
+   Aligned to the top and not centred: the row is as tall as picture plus text, so centring in it
+   hangs the arrows below the middle of the picture. Each arrow centres itself on the picture
+   instead -- see margin-top on .jukebox-arrow. */
 .jukebox {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 10px;
+    align-items: start;
+    gap: 14px;
 }
 
 /* An ordinary scroll container, so a wheel, a trackpad and the keyboard move it even if the
@@ -1647,7 +1652,7 @@ progress {
    `safe center` and not plain `center`: a centred flex row whose content overflows pushes the
    first item out past the scroll container's own start edge, where it cannot be scrolled back
    into view. `safe` falls back to start alignment exactly when that would happen, which is what
-   makes the six tiles sit centred on a wide window and flush left on a narrow one.
+   makes the tiles sit centred when all of them fit and flush left when they do not.
 
    No scroll-snap. Mandatory snapping re-snaps on its own when the container's contents settle --
    in the packaged app that meant the strip opening scrolled to its far end with the first tile
@@ -1668,28 +1673,66 @@ progress {
     display: none;
 }
 
+/* Lit: something is hidden on this side, and .jukebox-arrow-count under the chevron says how much.
+   A pill in the accent colour, because on a wide window it is the only sign that there is a tile
+   nobody can see.
+
+   margin-top puts the arrow's middle on the picture's. The picture is square and as wide as
+   --tile, so half of --tile is its middle; the 3px are what lies above it, the track's 2px
+   padding-block and the tile's 1px border. */
 .jukebox-arrow {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--panel);
-    color: var(--text);
-    font-size: 15px;
-    line-height: 1;
+    --arrow-height: 92px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-sizing: border-box;
+    width: 52px;
+    height: var(--arrow-height);
+    margin-top: calc(var(--tile) / 2 + 3px - var(--arrow-height) / 2);
+    padding: 0;
+    border-radius: 26px;
+    border: 2px solid var(--accent);
+    background: rgba(31, 184, 166, 0.18);
+    color: var(--accent-hover);
+    font-family: inherit;
+    box-shadow: 0 0 0 5px rgba(31, 184, 166, 0.10), 0 6px 18px rgba(0, 0, 0, 0.45);
     cursor: pointer;
 }
 
+.jukebox-arrow-count {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
 .jukebox-arrow:hover:not(:disabled) {
-    border-color: var(--accent);
+    background: var(--accent);
+    color: #06231f;
+}
+
+.jukebox-arrow:hover:not(:disabled) .jukebox-arrow-count {
+    color: #06231f;
+}
+
+.jukebox-arrow:focus-visible {
+    outline: 2px solid var(--accent-hover);
+    outline-offset: 3px;
 }
 
 /* Both ends dim when every software already fits, which is the honest way to say "that is all
-   of them" -- the alternative, hiding the buttons, shifts the strip sideways as tiles are added. */
+   of them" -- the alternative, hiding the buttons, shifts the strip sideways as tiles are added.
+   For the same reason dim differs from lit in height only: the column keeps its 52px. */
 .jukebox-arrow:disabled {
-    opacity: 0.3;
+    --arrow-height: 52px;
+    border-color: var(--border);
+    background: transparent;
+    color: var(--muted);
+    box-shadow: none;
+    opacity: 0.35;
     cursor: default;
 }
 

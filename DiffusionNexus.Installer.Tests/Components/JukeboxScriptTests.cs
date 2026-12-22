@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using DiffusionNexus.Installer.Electron.Services;
 using FluentAssertions;
 using Xunit;
 
@@ -56,13 +57,48 @@ public class JukeboxScriptTests
     [Fact]
     public void Edge_reports_are_sent_only_when_they_change()
     {
-        // A smooth scroll fires `scroll` dozens of times and the edge state turns over at most
-        // twice in the whole of it. Without the guard every frame is a round trip over the
-        // SignalR circuit.
+        // A smooth scroll fires `scroll` dozens of times and the counts change only when a tile
+        // crosses an edge. Without the guard every frame is a round trip over the SignalR circuit.
         var script = Script();
 
-        script.Should().Contain("last.atStart === next.atStart && last.atEnd === next.atEnd");
+        script.Should().Contain("last.hiddenBefore === next.hiddenBefore && last.hiddenAfter === next.hiddenAfter");
         script.Should().Contain("invokeMethodAsync('OnEdgesChanged'");
+    }
+
+    [Fact]
+    public void The_script_sends_the_names_the_page_reads()
+    {
+        // Blazor binds the report to JukeboxEdges by property name. A name that drifts binds to zero:
+        // both arrows stay dim for ever, and every page test still passes, because they build the
+        // record themselves.
+        var script = Script();
+        foreach (var property in typeof(JukeboxEdges).GetProperties())
+        {
+            var name = char.ToLowerInvariant(property.Name[0]) + property.Name[1..];
+            script.Should().MatchRegex($@"return\s*\{{[^}}]*\b{name}\b[^}}]*\}}", $"the report must carry {name}");
+        }
+    }
+
+    [Fact]
+    public void What_is_hidden_is_counted_from_the_tiles_themselves()
+    {
+        // Scroll position says whether there is more, not how much. The tiles' own rectangles
+        // against the track's do, and they are right at any window width and any tile width.
+        var script = Script();
+        script.Should().Contain("track.children").And.Contain("getBoundingClientRect()");
+        script.Should().NotContain("atStart").And.NotContain("atEnd", "the counts replaced the two flags");
+    }
+
+    [Fact]
+    public void A_tile_counts_on_the_side_where_the_edge_cuts_it()
+    {
+        // Nothing runs this script in a test, so the rule itself is pinned as text, like the change
+        // guard above. Swap the two counters and the wrong arrow lights with the wrong number; drop
+        // the pixel of tolerance and a tile that ends on the edge by a fraction counts as cut off,
+        // which leaves an arrow lit at the far end. Every other test stays green in both cases.
+        var script = Script();
+        script.Should().Contain("if (rect.left < box.left - 1) hiddenBefore++;");
+        script.Should().Contain("else if (rect.right > box.right + 1) hiddenAfter++;");
     }
 
     [Fact]
