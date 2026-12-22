@@ -202,6 +202,7 @@ function hidden(track) {
 - Fields: `_atStart` / `_atEnd` become `private int _hiddenBefore;` and `private int _hiddenAfter;`. New comment: both are zero, so both arrows are dim, until the script's first report; the page cannot know a number before that, and a click could do nothing before the module has loaded anyway.
 - `OnEdgesChanged` stores the two counts, then re-renders as today.
 - The `JSException` catch keeps its behaviour: it sets both counts to zero and calls `StateHasChanged()`. Reason to keep it although zero is now the starting state: `observe` can have sent a report before a later call fails. Rewrite its comment to say that.
+  > Corrected in review: that reason is wrong. The script reports only from its scroll and observer callbacks, never from inside `observe`, so nothing can have lit an arrow before the catch. The reset and the re-render were removed; the catch only explains why it has nothing to do.
 - The two buttons become one fragment, the way `Card` is one fragment (same reason: two copies drift):
   `private RenderFragment Arrow(string name, int hidden, int direction, string chevron)`.
   It renders `<button class="jukebox-arrow" type="button">` with `aria-label` = `name` when `hidden <= 0`, else `$"{name}, {hidden} hidden"`; `disabled` when `hidden <= 0`; `@onclick` calling `StepAsync(direction)`; inside it the chevron and, only when `hidden > 0`, `<span class="jukebox-arrow-count" aria-hidden="true">+@hidden</span>`.
@@ -339,6 +340,8 @@ Comments to write, in the house style: why the grid aligns to the top and what t
 - [ ] **Step 4: The two documents**
 
 `docs/manual-smoke.md` §6: step 1 says six cards and "all six tiles are visible at once and both arrows are dim"; step 2 says "the other five"; step 2a describes `<` and `>` becoming usable. Rewrite them to what is true now: seven tiles (six software and "Update ComfyUI or Download Models"); maximised on a 1080p display six whole tiles show and the right arrow is a teal pill reading `+1`; after one click the left arrow reads `+1` and the right one is a dim circle; wide enough for all seven, both are dim and show no number; with the wheel the numbers follow. Keep every other sentence of those steps.
+
+> Corrected while building: "wide enough for all seven, both are dim" cannot happen. The column stops at 1800 px and seven tiles need 1890 px of track, so with seven tiles one arrow is always lit. The smoke test says that instead; both arrows dim only with six tiles or fewer.
 
 `docs/superpowers/specs/2026-09-13-welcome-screen-design.md`: one line directly under the `### 12.1` heading: `> Revised 2026-12-22: the arrows and the tile ceiling are now as in 2026-12-22-strip-arrows-design.md (#90).`
 

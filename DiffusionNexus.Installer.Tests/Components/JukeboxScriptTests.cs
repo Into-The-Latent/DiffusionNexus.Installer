@@ -90,6 +90,18 @@ public class JukeboxScriptTests
     }
 
     [Fact]
+    public void A_tile_counts_on_the_side_where_the_edge_cuts_it()
+    {
+        // Nothing runs this script in a test, so the rule itself is pinned as text, like the change
+        // guard above. Swap the two counters and the wrong arrow lights with the wrong number; drop
+        // the pixel of tolerance and a tile that ends on the edge by a fraction counts as cut off,
+        // which leaves an arrow lit at the far end. Every other test stays green in both cases.
+        var script = Script();
+        script.Should().Contain("if (rect.left < box.left - 1) hiddenBefore++;");
+        script.Should().Contain("else if (rect.right > box.right + 1) hiddenAfter++;");
+    }
+
+    [Fact]
     public void Observing_hands_back_something_that_can_be_detached()
     {
         // The scroll listener and the ResizeObserver hold a reference back to the .NET component.

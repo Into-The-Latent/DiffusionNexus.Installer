@@ -260,15 +260,10 @@
             // is an ordinary scroll container, so a wheel and a trackpad still move it; only the
             // buttons are lost, and they say so rather than sitting there looking live.
             //
-            // Set although zero is also where they start: `observe` can have sent a report before
-            // a later call failed, and a lit arrow with no script behind it is a dead control.
-            _hiddenBefore = _hiddenAfter = 0;
-
-            // Required: finishing OnAfterRenderAsync does not itself re-render, so without this an
-            // arrow that such a report has lit stays lit and the reset is invisible. Safe from
-            // recursion -- _observing is already latched, so the next pass returns at the guard
-            // above.
-            StateHasChanged();
+            // Nothing to set and nothing to re-render: both arrows are dim until the script's first
+            // report, and a script that did not load sends none. The script reports only from its
+            // scroll and observer callbacks, never from inside `observe`, so no report can have lit
+            // an arrow before this point.
         }
     }
 
