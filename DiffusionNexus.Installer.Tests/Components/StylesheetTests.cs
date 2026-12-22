@@ -146,6 +146,7 @@ public class StylesheetTests
         var arrow = Regex.Match(css, @"\.jukebox-arrow\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
         arrow.Should().Contain("width: 52px").And.Contain("border: 2px solid var(--accent)");
         arrow.Should().Contain("margin-top: calc(var(--tile) / 2 + 3px - var(--arrow-height) / 2)");
+        arrow.Should().Contain("font-family: inherit", "a button does not inherit the page's font, so the number would be drawn in Arial");
 
         // Dim is quieter, not narrower: a second width here slides the strip sideways every time an
         // end is reached.

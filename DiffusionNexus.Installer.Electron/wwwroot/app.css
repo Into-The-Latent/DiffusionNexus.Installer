@@ -1696,6 +1696,7 @@ progress {
     border: 2px solid var(--accent);
     background: rgba(31, 184, 166, 0.18);
     color: var(--accent-hover);
+    font-family: inherit;
     box-shadow: 0 0 0 5px rgba(31, 184, 166, 0.10), 0 6px 18px rgba(0, 0, 0, 0.45);
     cursor: pointer;
 }
