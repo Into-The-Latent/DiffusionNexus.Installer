@@ -1652,7 +1652,7 @@ progress {
    `safe center` and not plain `center`: a centred flex row whose content overflows pushes the
    first item out past the scroll container's own start edge, where it cannot be scrolled back
    into view. `safe` falls back to start alignment exactly when that would happen, which is what
-   makes the six tiles sit centred on a wide window and flush left on a narrow one.
+   makes the tiles sit centred when all of them fit and flush left when they do not.
 
    No scroll-snap. Mandatory snapping re-snaps on its own when the container's contents settle --
    in the packaged app that meant the strip opening scrolled to its far end with the first tile
