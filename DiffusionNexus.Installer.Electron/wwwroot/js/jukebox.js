@@ -2,7 +2,7 @@
 //
 // The strip is an ordinary scroll container, so a wheel, a trackpad, a drag and the keyboard
 // already move it; this module exists so the < and > buttons move it too, and so those buttons can
-// tell whether there is anything left to move towards.
+// say how many tiles lie beyond each edge -- none being the button that has nowhere to go.
 //
 // `observe` is the only source of that answer, deliberately. Reading the position once per button
 // click cannot work: `scrollTo` with smooth behaviour returns long before the scroll lands, a
@@ -10,7 +10,7 @@
 // without moving it. All three leave a button claiming something the strip has stopped agreeing
 // with. Watching the element reports every one of them from the same place.
 
-/// Reports the strip's edge state to .NET, now and whenever it changes.
+/// Reports how many tiles lie beyond each edge of the strip to .NET, now and whenever it changes.
 /// Returns a handle whose dispose() detaches the listeners.
 export function observe(track, owner) {
     if (!track) return { dispose() { } };
@@ -18,11 +18,11 @@ export function observe(track, owner) {
     let last = null;
 
     const report = () => {
-        const next = edges(track);
-        // Only on a real change. A smooth scroll fires `scroll` dozens of times and the edge state
-        // turns over at most twice in the whole of it; without this every frame is a round trip
-        // across the circuit.
-        if (last && last.atStart === next.atStart && last.atEnd === next.atEnd) return;
+        const next = hidden(track);
+        // Only on a real change. A smooth scroll fires `scroll` dozens of times and the counts
+        // change only when a tile crosses an edge; without this every frame is a round trip across
+        // the circuit.
+        if (last && last.hiddenBefore === next.hiddenBefore && last.hiddenAfter === next.hiddenAfter) return;
         last = next;
         owner.invokeMethodAsync('OnEdgesChanged', next);
     };
@@ -77,9 +77,21 @@ export function step(track, direction) {
     });
 }
 
-function edges(track) {
-    const furthest = Math.max(0, track.scrollWidth - track.clientWidth);
-    // A pixel of tolerance: fractional layout widths mean scrollLeft rarely lands exactly on the
-    // maximum, and an exact comparison would leave the forward button enabled at the far end.
-    return { atStart: track.scrollLeft <= 1, atEnd: track.scrollLeft >= furthest - 1 };
+/// Counts the tiles that are not fully on screen on each side. A tile the edge cuts off counts,
+/// however much of it still shows: "cannot be seen in full" needs no threshold to argue about.
+function hidden(track) {
+    const box = track.getBoundingClientRect();
+    let hiddenBefore = 0;
+    let hiddenAfter = 0;
+
+    for (const tile of track.children) {
+        const rect = tile.getBoundingClientRect();
+        // A pixel of tolerance on both sides: fractional layout widths mean a tile that ends at the
+        // edge rarely lands exactly on it, and an exact comparison would count a whole tile as cut
+        // off and leave the forward button lit at the far end.
+        if (rect.left < box.left - 1) hiddenBefore++;
+        else if (rect.right > box.right + 1) hiddenAfter++;
+    }
+
+    return { hiddenBefore, hiddenAfter };
 }

@@ -1,8 +1,9 @@
 namespace DiffusionNexus.Installer.Electron.Services;
 
 /// <summary>
-/// Whether the welcome screen's software strip is scrolled hard against either end, as reported by
-/// wwwroot/js/jukebox.js. Property names match that module's object literal (Blazor's JS interop
-/// serialises with the web defaults, so `atStart` binds to <see cref="AtStart"/>).
+/// How many tiles of the welcome screen's software strip are not fully on screen, before its left
+/// edge and after its right edge, as counted by wwwroot/js/jukebox.js. Property names match that
+/// module's object literal (Blazor's JS interop serialises with the web defaults, so
+/// `hiddenBefore` binds to <see cref="HiddenBefore"/>).
 /// </summary>
-public sealed record JukeboxEdges(bool AtStart, bool AtEnd);
+public sealed record JukeboxEdges(int HiddenBefore, int HiddenAfter);

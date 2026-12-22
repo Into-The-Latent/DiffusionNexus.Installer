@@ -90,8 +90,7 @@
             @* One strip rather than a wrapping grid: the whole screen has to fit a 16:9 window with
                the community links still on it, and the second row of tiles is what pushed them off. *@
             <div class="jukebox">
-                <button class="jukebox-arrow" type="button" aria-label="Previous software"
-                        disabled="@_atStart" @onclick="() => StepAsync(-1)">&#10094;</button>
+                @Arrow("Previous software", _hiddenBefore, -1, "M15 5l-7 7 7 7")
 
                 <div class="jukebox-track" @ref="_track">
                     @foreach (var software in _software)
@@ -134,8 +133,7 @@
                     }
                 </div>
 
-                <button class="jukebox-arrow" type="button" aria-label="More software"
-                        disabled="@_atEnd" @onclick="() => StepAsync(1)">&#10095;</button>
+                @Arrow("More software", _hiddenAfter, 1, "M9 5l7 7-7 7")
             </div>
         }
     </div>
@@ -164,11 +162,11 @@
     /// </summary>
     private bool _disposed;
 
-    // The strip starts at its left edge, which is the one thing that is true before it has been
-    // measured. The observer's first report corrects the other end -- including disabling both
-    // arrows when every software already fits on screen.
-    private bool _atStart = true;
-    private bool _atEnd;
+    // How many tiles are not fully on screen on each side. Both are zero, so both arrows are dim,
+    // until the script's first report: only the browser knows what fits, so the page has no number
+    // to show before that, and a click could do nothing before the module has loaded anyway.
+    private int _hiddenBefore;
+    private int _hiddenAfter;
 
     // The catalog's ContentGeneration the strip was read under. An apply that lands while this
     // screen is shown (the automatic one at startup, #36) rebuilds it.
@@ -261,25 +259,29 @@
             // most-travelled screen with the "An unhandled error has occurred" banner. The track
             // is an ordinary scroll container, so a wheel and a trackpad still move it; only the
             // buttons are lost, and they say so rather than sitting there looking live.
-            _atStart = _atEnd = true;
+            //
+            // Set although zero is also where they start: `observe` can have sent a report before
+            // a later call failed, and a lit arrow with no script behind it is a dead control.
+            _hiddenBefore = _hiddenAfter = 0;
 
-            // Required: finishing OnAfterRenderAsync does not itself re-render, so without this
-            // the arrows keep the enabled state they were rendered with and the fix is invisible.
-            // Safe from recursion -- _observing is already latched, so the next pass returns at
-            // the guard above.
+            // Required: finishing OnAfterRenderAsync does not itself re-render, so without this an
+            // arrow that such a report has lit stays lit and the reset is invisible. Safe from
+            // recursion -- _observing is already latched, so the next pass returns at the guard
+            // above.
             StateHasChanged();
         }
     }
 
     /// <summary>
-    /// Called from jukebox.js whenever the strip reaches or leaves an end -- by these buttons, by a
-    /// wheel or trackpad, or by a resize that changes how much of it fits.
+    /// Called from jukebox.js whenever the number of tiles hidden on either side changes -- by these
+    /// buttons, by a wheel or trackpad, by a resize that changes how much of the strip fits, or by
+    /// tiles coming and going.
     /// </summary>
     [JSInvokable]
     public Task OnEdgesChanged(JukeboxEdges edges)
     {
-        _atStart = edges.AtStart;
-        _atEnd = edges.AtEnd;
+        _hiddenBefore = edges.HiddenBefore;
+        _hiddenAfter = edges.HiddenAfter;
 
         // Through the renderer's dispatcher: this arrives on a JS interop callback, not on a
         // Blazor event, so it is not already on the synchronisation context StateHasChanged wants.
@@ -375,6 +377,27 @@
         { WorkloadCount: 1 } => "1 workload",
         var other => $"{other.WorkloadCount} workloads"
     };
+
+    /// <summary>
+    /// One arrow of the strip. One fragment for both sides, for the reason <see cref="Card"/> is
+    /// one: two copies of this markup drift.
+    ///
+    /// <paramref name="hidden"/> alone decides whether the arrow is enabled (app.css dims the
+    /// disabled one), whether it shows a number and what it is called, so those cannot disagree
+    /// with each other. The number is part of the button's name, so the visible one is hidden from
+    /// a screen reader rather than read twice.
+    /// </summary>
+    private RenderFragment Arrow(string name, int hidden, int direction, string chevron) =>
+        @<button class="jukebox-arrow" type="button"
+                 aria-label="@(hidden > 0 ? $"{name}, {hidden} hidden" : name)"
+                 disabled="@(hidden <= 0)" @onclick="() => StepAsync(direction)">
+            @* Drawn rather than typed: the weight of a chevron character is up to the font the machine picks. *@
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="@chevron" /></svg>
+            @if (hidden > 0)
+            {
+                <span class="jukebox-arrow-count" aria-hidden="true">+@hidden</span>
+            }
+        </button>;
 
     /// <summary>
     /// The inside of a card. One fragment rather than one copy per arm: the arms differ only in
