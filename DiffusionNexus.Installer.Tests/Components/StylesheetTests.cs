@@ -100,7 +100,7 @@ public class StylesheetTests
         banner.Should().Contain("width: min(100%, clamp(440px, 38vw, 820px))");
 
         var welcome = Regex.Match(css, @"\.welcome\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
-        welcome.Should().Contain("--tile: clamp(190px, 14vw, 264px)", "the tile width is what scales the strip");
+        welcome.Should().Contain("--tile: clamp(190px, 14vw, 256px)", "the tile width is what scales the strip");
         welcome.Should().Contain("flex: 1").And.Contain("justify-content: center",
             "leftover height belongs evenly above and below the content, not all of it underneath");
 
@@ -131,6 +131,29 @@ public class StylesheetTests
         // 1000px the six tiles can never all be on screen however large the window gets.
         var wider = Regex.Match(css, @"\.screen-body:has\(>\s*\.welcome\)\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
         wider.Should().Contain("max-width: 1800px");
+    }
+
+    [Fact]
+    public void the_strip_arrows_can_be_seen_and_never_move_the_strip()
+    {
+        var css = File.ReadAllText(Path.Combine(RepoRoot(), "DiffusionNexus.Installer.Electron", "wwwroot", "app.css"));
+
+        // Aligned to the top so each arrow can centre itself on the PICTURE; centring the grid row
+        // centres on picture plus text, which hangs the arrow below the middle of what the eye reads.
+        var strip = Regex.Match(css, @"\.jukebox\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
+        strip.Should().Contain("align-items: start").And.Contain("gap: 14px");
+
+        var arrow = Regex.Match(css, @"\.jukebox-arrow\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
+        arrow.Should().Contain("width: 52px").And.Contain("border: 2px solid var(--accent)");
+        arrow.Should().Contain("margin-top: calc(var(--tile) / 2 + 3px - var(--arrow-height) / 2)");
+
+        // Dim is quieter, not narrower: a second width here slides the strip sideways every time an
+        // end is reached.
+        var dim = Regex.Match(css, @"\.jukebox-arrow:disabled\s*\{(?<body>[^}]*)\}").Groups["body"].Value;
+        dim.Should().Contain("--arrow-height: 52px").And.Contain("border-color: var(--border)").And.Contain("opacity: 0.35");
+        dim.Should().NotContain("width").And.NotContain("display").And.NotContain("visibility");
+
+        Regex.IsMatch(css, @"\.jukebox-arrow:focus-visible\s*\{").Should().BeTrue("a keyboard user has to see which arrow has the focus");
     }
 
     [Fact]

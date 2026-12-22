@@ -260,7 +260,8 @@ public 3.x release. Slice 1 is run from a dev build.
 1. Launch. **Expect:** a top bar with the version on the left and Feedback, Licences,
    Check for Updates on the right (plus Developer tools in a Debug build only); the Into The
    Latent banner as a wide strip, not a 16:9 block; "Easy Workload Installer" in the gradient
-   wordmark; six software cards in **one row** with their logos; and a "Join the Community" footer
+   wordmark; seven tiles in **one row** with their pictures (six software cards, and "Update ComfyUI
+   or Download Models" directly after ComfyUI); and a "Join the Community" footer
    with YouTube, Patreon and Civitai.
    **Look at the banner crop specifically** — it is cropped from a 16:9 source. The crop was re-cut
    to 3.4:1 with the focus below centre, so the runner's head, the portal ring under it and both
@@ -269,22 +270,30 @@ public 3.x release. Slice 1 is run from a dev build.
    the banner, the title and the tiles all scale with it, and the content stays vertically centred
    rather than stacking at the top over a void. The community pills stay on screen throughout
    (the 900×650 minimum shows a few px of scroll for the bottom padding, nothing more).
-   **Maximised on a 1080p display, all six tiles are visible at once and both arrows are dim.**
+   **Maximised on a 1080p display, six whole tiles are visible, the right arrow is a teal pill
+   reading `+1` and the left arrow is a dim circle without a number.**
    That was the shape of the first attempt's failure — everything pinned to the size that fitted a
    720p window, adrift in a big one — so it is worth looking at deliberately.
 2. **Expect:** the ComfyUI card reads "10 workloads" in a Release build (11 in Debug, which also
-   offers the "ComfyUI Llama Cpp test" draft); the other five read "straight to setup". Legacy
+   offers the "ComfyUI Llama Cpp test" draft); the tile after it reads "For existing ComfyUI
+   users"; the other five read "straight to setup". Legacy
    packs never count here — they sit behind the workload screen's switch (step 5a).
    A card whose single workload is blocked would read "1 workload" instead, never "straight to
    setup" — that card has no link behind it at all.
 2a. **The strip.** **First: it must open showing ComfyUI whole, at the left-hand end.** A packaged
    build once opened it scrolled to the far end with the first tile sliced in half, and no headless
-   render reproduced it — it needs contents that settle after the first layout. Then click `>`.
-   **Expect:** it scrolls one page, smoothly, and `<` becomes usable.
+   render reproduced it — it needs contents that settle after the first layout. Then, still
+   maximised, click `>`. **Expect:** it scrolls to the end, smoothly; `<` becomes a teal pill
+   reading `+1`, and `>` becomes a dim circle without a number.
+   Make the window small. **Expect:** the number on a lit arrow is always the number of tiles that
+   are not fully visible on its side, a cut-off tile included (at 1280×720, at the start: `+2`).
    Keep clicking. **Expect:** at the far end `>` dims and stops responding; `<` walks back the same
-   way and dims at the start. Widen the window until all six tiles are visible at once.
-   **Expect:** both arrows dim — there is nowhere left to go in either direction. Also scroll the
-   strip with the mouse wheel over it: it must move even though the arrows were not touched.
+   way and dims at the start. The strip never moves sideways when an arrow changes shape.
+   No window is wide enough for all seven tiles (the column stops growing at 1800 px), so with the
+   current catalog one arrow is always lit. With a catalog of six tiles or fewer, a maximised
+   window dims both arrows and shows no number — there is nowhere left to go in either direction.
+   Also scroll the strip with the mouse wheel over it: it must move even though the arrows were not
+   touched, and the numbers must follow.
 3. Click a community link. **Expect:** it opens in your normal browser. The installer window must
    NOT navigate to it — if the app itself turns into a web page, that is the bug this was written
    to catch.

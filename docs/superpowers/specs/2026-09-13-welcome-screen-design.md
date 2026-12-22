@@ -397,6 +397,8 @@ The screen above shipped and works, but two things were wrong with it in use.
 
 ### 12.1 It did not fit a 16:9 window
 
+> Revised 2026-12-22: the arrows and the tile ceiling are now as in 2026-12-22-strip-arrows-design.md (#90).
+
 The six software cards were a `repeat(auto-fill, minmax(220px, 1fr))` grid, so at any realistic
 width they wrapped to a second row and pushed "Join the Community" — the whole reason the footer
 exists — below the fold. The banner made it worse: a 16:9 image stretched across a 1000px column
