@@ -196,6 +196,18 @@ html, body {
     overflow-wrap: anywhere;
 }
 
+/* The running app download (#93), on a second line of its row: from the version column to the row's
+   end. */
+.update-row-bar {
+    grid-column: 2 / -1;
+}
+
+/* The same bar under the catalog's progress text. */
+.catalog-download {
+    display: block;
+    margin: .5rem 0;
+}
+
 .shell .catalog > button.primary {
     margin-top: .25rem;
 }

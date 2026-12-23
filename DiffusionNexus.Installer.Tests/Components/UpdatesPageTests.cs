@@ -1206,6 +1206,13 @@ public class UpdatesPageTests : BunitContext
     public void Each_app_state_has_its_own_line(string state, string expected)
     {
         Register(InstallPhase.Idle, appUpdateReady: false);
+        BringAppTo(state);
+
+        Render<UpdatesPage>().Find(".app-status").TextContent.Trim().Should().Be(expected);
+    }
+
+    private void BringAppTo(string state)
+    {
         switch (state)
         {
             case "unavailable": _log.MarkUnavailable(); break;
@@ -1217,8 +1224,6 @@ public class UpdatesPageTests : BunitContext
             case "ready": _log.MarkUpdateReady("3.0.8"); break;
             case "failed": _log.MarkFailed("offline"); break;
         }
-
-        Render<UpdatesPage>().Find(".app-status").TextContent.Trim().Should().Be(expected);
     }
 
     [Fact]
@@ -1230,6 +1235,126 @@ public class UpdatesPageTests : BunitContext
         _log.MarkAvailable("3.0.8");
 
         page.WaitForAssertion(() => page.Find(".app-status").TextContent.Should().Contain("v3.0.8 is available"));
+    }
+
+    // ----- #93: a running download is a bar -----
+
+    [Theory]
+    [InlineData("not-checked", false)]
+    [InlineData("unavailable", false)]
+    [InlineData("not-installed", false)]
+    [InlineData("checking", false)]
+    [InlineData("up-to-date", false)]
+    [InlineData("found", true)]
+    [InlineData("downloading", true)]
+    [InlineData("ready", false)]
+    [InlineData("failed", false)]
+    public void The_app_bar_is_there_only_while_the_app_downloads(string state, bool shown)
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        BringAppTo(state);
+
+        Render<UpdatesPage>().FindAll(".app-download").Should().HaveCount(shown ? 1 : 0);
+    }
+
+    // No value, not 0: the browser draws that as a moving bar, while an empty one that stands still
+    // reads as stuck.
+    [Fact]
+    public void Before_the_first_percent_the_app_bar_has_no_value()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        BringAppTo("found");
+
+        var bar = Render<UpdatesPage>().Find("progress.app-download");
+
+        bar.HasAttribute("value").Should().BeFalse();
+        bar.GetAttribute("max").Should().Be("100");
+        bar.GetAttribute("aria-label").Should().Be("Downloading app v3.0.8");
+    }
+
+    [Fact]
+    public void The_app_bar_shows_the_percent_in_the_app_row()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        BringAppTo("downloading");
+
+        var bar = Render<UpdatesPage>().Find("progress.app-download");
+
+        bar.GetAttribute("value").Should().Be("42");
+        bar.ParentElement!.ClassList.Should().Contain("update-row");
+        bar.ParentElement.QuerySelector(".app-status").Should().NotBeNull("it is the App row, not the Catalog row");
+    }
+
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("failed")]
+    [InlineData("forgotten")]
+    public void The_app_bar_follows_the_download_and_goes_when_it_ends(string end)
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        var page = Render<UpdatesPage>();
+        page.FindAll(".app-download").Should().BeEmpty();
+
+        _log.MarkAvailable("3.0.8");
+        _log.MarkProgress(10);
+        page.WaitForAssertion(() => page.Find(".app-download").GetAttribute("value").Should().Be("10"));
+
+        _log.MarkProgress(60);
+        page.WaitForAssertion(() => page.Find(".app-download").GetAttribute("value").Should().Be("60"));
+
+        switch (end)
+        {
+            case "ready": _log.MarkUpdateReady("3.0.8"); break;
+            case "failed": _log.MarkFailed("offline"); break;
+            case "forgotten": _log.ForgetDownload(); break;
+        }
+
+        page.WaitForAssertion(() => page.FindAll(".app-download").Should().BeEmpty());
+    }
+
+    [Fact]
+    public void The_updater_log_lists_no_percent()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        BringAppTo("downloading");
+
+        Render<UpdatesPage>().FindAll("section.log li").Select(li => li.TextContent)
+            .Should().Equal("Update available: 3.0.8. Downloading...");
+    }
+
+    [Theory]
+    [InlineData(40L, 100L, "40")]
+    [InlineData(1L, 3L, "33")]            // a whole number: "33.33" on one PC is "33,33" on the next, which is no number to <progress>
+    [InlineData(150L, 100L, "100")]       // more bytes than announced: full, never past max
+    [InlineData(5_000_000L, null, null)]  // a download of unknown size
+    [InlineData(10L, 0L, null)]
+    [InlineData(null, null, null)]        // no bytes yet: the SDK checks the folder first
+    public void The_catalog_bar_shows_the_percent_when_there_is_one(long? received, long? total, string? expected)
+    {
+        Register(InstallPhase.Idle);
+        _catalog.Phase = CatalogUpdatePhase.Applying;
+        _catalog.Progress = received is { } bytes ? new CatalogDownloadProgress(bytes, total) : null;
+
+        var bar = Render<UpdatesPage>().Find("progress.catalog-download");
+
+        bar.HasAttribute("value").Should().Be(expected is not null);
+        bar.GetAttribute("value").Should().Be(expected);
+        bar.GetAttribute("max").Should().Be("100");
+        bar.GetAttribute("aria-label").Should().Be("Catalog update");
+    }
+
+    [Theory]
+    [InlineData(CatalogUpdatePhase.Idle)]
+    [InlineData(CatalogUpdatePhase.Checking)]
+    [InlineData(CatalogUpdatePhase.Checked)]
+    [InlineData(CatalogUpdatePhase.Applied)]
+    public void The_catalog_bar_is_there_only_while_the_catalog_is_applied(CatalogUpdatePhase phase)
+    {
+        Register(InstallPhase.Idle);
+        _catalog.Phase = phase;
+        _catalog.Progress = new CatalogDownloadProgress(40, 100);
+
+        Render<UpdatesPage>().FindAll(".catalog-download").Should().BeEmpty();
     }
 
     [Fact]

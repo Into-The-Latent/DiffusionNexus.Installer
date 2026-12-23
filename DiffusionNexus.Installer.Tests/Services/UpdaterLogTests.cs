@@ -349,6 +349,63 @@ public class UpdaterLogTests
         raised.Should().BeGreaterThanOrEqualTo(7);
     }
 
+    // ----- #93: the page shows a download as a bar, so the log keeps its start and its end only -----
+
+    [Fact]
+    public void Download_progress_adds_no_line()
+    {
+        _log.MarkAvailable("3.0.8");
+
+        _log.MarkProgress(10);
+        _log.MarkProgress(55);
+
+        _log.Lines.Should().Equal("Update available: 3.0.8. Downloading...");
+    }
+
+    [Fact]
+    public void A_whole_download_leaves_its_start_and_its_end_in_the_log()
+    {
+        _log.MarkAvailable("3.0.8");
+        foreach (var percent in new[] { 0, 13, 50, 100 }) _log.MarkProgress(percent);
+        _log.MarkUpdateReady("3.0.8");
+
+        _log.Lines.Should().Equal(
+            "Update available: 3.0.8. Downloading...",
+            "Update 3.0.8 downloaded and ready to install.");
+    }
+
+    [Fact]
+    public void Each_new_whole_percent_raises_changed_once()
+    {
+        _log.MarkAvailable("3.0.8");
+        var raised = 0;
+        _log.Changed += () => raised++;
+
+        // The bar moves on Changed alone, now that no line is written.
+        _log.MarkProgress(10);
+        raised.Should().Be(1);
+
+        _log.MarkProgress(10.2);
+        raised.Should().Be(1, "the whole percent is the same");
+
+        _log.MarkProgress(11);
+        raised.Should().Be(2);
+    }
+
+    [Fact]
+    public void A_progress_tick_does_not_end_the_up_to_date_entry()
+    {
+        _log.MarkChecking();
+        _log.MarkUpToDate();
+
+        _log.MarkProgress(5);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _log.MarkUpToDate();
+
+        _log.Lines.Should().HaveCount(2);
+        _log.Lines[^1].Should().EndWith("Last checked at 12:01:00.");
+    }
+
     // ----- a channel switch forgets the update downloaded on the old channel (#84) -----
 
     [Fact]

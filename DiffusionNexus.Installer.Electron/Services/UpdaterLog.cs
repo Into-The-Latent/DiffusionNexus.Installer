@@ -281,7 +281,12 @@ public sealed class UpdaterLog
             if (Status != AppUpdateStatus.Ready && Version is not null) Status = AppUpdateStatus.Downloading;
         }
 
-        Append($"Downloading... {whole}%");
+        // Not a log line (#93): the page shows the percent as a bar, and a line per percent pushed the
+        // lines that say something out of sight. Still to stdout, for the reason given in Write: a
+        // download that stops half-way is otherwise invisible when the window is.
+        Console.WriteLine($"[updater] Downloading... {whole}%");
+
+        Changed?.Invoke();
     }
 
     public void MarkUpdateReady(string? version = null)
