@@ -113,6 +113,12 @@
             <span class="update-row-label">App</span>
             <span class="update-row-version app-version">v@(AppVersion.Display)</span>
             <span class="update-row-status app-status">@AppStatusText</span>
+            @* #93: the percent as a bar, on a second line of the row. Only while Downloading, so none is
+               left standing after "ready", a failure or a channel switch. *@
+            @if (Log.Status == AppUpdateStatus.Downloading)
+            {
+                <progress class="update-row-bar app-download" max="100" value="@AppDownloadValue" aria-label="Downloading app v@(Log.Version)"></progress>
+            }
         </div>
         <div class="update-row">
             <span class="update-row-label">Catalog</span>
@@ -188,6 +194,8 @@
         @if (Catalog.Phase == CatalogUpdatePhase.Applying)
         {
             <p class="catalog-progress">@ProgressText</p>
+            @* #93: the same bar as the App row's. *@
+            <progress class="catalog-download" max="100" value="@CatalogDownloadValue" aria-label="Catalog update"></progress>
         }
         @if (!SwitchPending && Catalog.Phase != CatalogUpdatePhase.Applying && Catalog.LastApplyFailed && Catalog.LastApply is { } failed)
         {
@@ -516,6 +524,10 @@
         _ => "Not checked yet.",
     };
 
+    // #93: null until the first percent. Blazor then leaves the attribute out, and the browser draws a
+    // moving bar; value="0" would be an empty one that stands still, which reads as stuck.
+    private string? AppDownloadValue => Log.DownloadPercent?.ToString(CultureInfo.InvariantCulture);
+
     // One rule with the "still from" line and the install report: the section's recorded channel,
     // and none when it records none (InstalledCatalogDescription).
     private string InstalledText => Catalog.Installed switch
@@ -580,6 +592,12 @@
             };
         }
     }
+
+    // #93: the percent of ProgressText, and null (a moving bar, see AppDownloadValue) where that has none:
+    // no bytes yet, or a download of unknown size. Clamped: a server can send more than it announced.
+    private string? CatalogDownloadValue => Catalog.Progress is { TotalBytes: > 0 } p
+        ? Math.Clamp(100.0 * p.BytesReceived / p.TotalBytes.Value, 0, 100).ToString("F0", CultureInfo.InvariantCulture)
+        : null;
 
     // Uncertain: the apply threw and the state could not be read back, so "nothing was changed"
     // would be a guess (PR #44 review).
