@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 8,
+  "catalogVersion": 9,
   "channel": "Stable",
-  "commit": "74933806cea996dc52669d69acdfb69346860b5b",
-  "generatedAt": "2026-12-04T12:21:38.9589534+00:00",
-  "sharedHash": "b836e33c8f4aeaad86a06ddee87169a350760868039380fe1a083ac01e3ea76a",
+  "commit": "d4e12ca3fbf85448b85eaad24ab41f23e2286b5b",
+  "generatedAt": "2026-12-13T09:00:42.586693+00:00",
+  "sharedHash": "5772ffdc3786e6c41bebbc8d87ef5bf1c0511c5a2776b53ab30c34506fca5416",
   "hashVersion": 1,
   "archive": {
     "name": "catalog.zip",
-    "sha256": "96f8071c91274e902b4532e9e59a75ffc5d35c3f278da2f7864eec73af7e096f",
-    "bytes": 2139067
+    "sha256": "c8bd8824935fe01b0a9f78ec4ad120437709517c65c1c2f2a978ffc693ac2d7c",
+    "bytes": 2280658
   },
   "workloads": [
     {
@@ -20,6 +20,15 @@
       "isReleaseConfig": true,
       "target": "Installer",
       "hash": "299fb2dc5a5ebe5c934269c232e0bdde85322c1c27252720535ecba8425cd203"
+    },
+    {
+      "id": "0b64e913-d0f0-4e06-83bb-39a37a611b30",
+      "name": "Inpaint Krea2",
+      "version": 1,
+      "subVersion": 0,
+      "isReleaseConfig": true,
+      "target": "Installer",
+      "hash": "71bd72cc91bf2792d67ce931d00399874a39ebda6bf315d75b28cff3f8ed5b62"
     },
     {
       "id": "0d7a24d9-80ae-443b-9ff3-497cd54f5b7b",
@@ -295,6 +304,16 @@
         "be99376d-c213-4375-94d0-2a9a4a4dc92c"
       ],
       "hash": "0a0b91be505b9aa1c8987e4962b8b09f753b64d3843eed5fb07f2fdd311f4b6e"
+    },
+    {
+      "id": "257e4c0a-31f5-477e-9e6a-618eeb75260e",
+      "name": "Krea2-Turbo-Inpaint Canvas by IntoTheLatent",
+      "version": 1,
+      "subVersion": 0,
+      "workloads": [
+        "0b64e913-d0f0-4e06-83bb-39a37a611b30"
+      ],
+      "hash": "0cf8db11d158f28b4afd4b51bbf4de730d2251220ac633ff3ee215701bff2394"
     },
     {
       "id": "287a4e71-2821-42cf-a62d-253ed0a13527",
