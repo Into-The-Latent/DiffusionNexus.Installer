@@ -1324,6 +1324,7 @@ public class UpdatesPageTests : BunitContext
 
     [Theory]
     [InlineData(40L, 100L, "40")]
+    [InlineData(1L, 3L, "33")]            // a whole number: "33.33" on one PC is "33,33" on the next, which is no number to <progress>
     [InlineData(150L, 100L, "100")]       // more bytes than announced: full, never past max
     [InlineData(5_000_000L, null, null)]  // a download of unknown size
     [InlineData(10L, 0L, null)]

@@ -197,10 +197,9 @@ html, body {
 }
 
 /* The running app download (#93), on a second line of its row: from the version column to the row's
-   end. Centred on that line, because the row aligns on baselines and a bar has none. */
+   end. */
 .update-row-bar {
     grid-column: 2 / -1;
-    align-self: center;
 }
 
 /* The same bar under the catalog's progress text. */
