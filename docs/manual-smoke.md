@@ -555,9 +555,11 @@ Call the installed version `A` and the test version `B` (next patch number).
    **Expect:** on the welcome screen, as soon as B is found (before its download finishes), the
    top bar button reads **Update Available** on the accent background (hover: "App update B
    downloading"). On `/updates`, Preview is checked, the App row reads "App vB is available.
-   Downloading… NN%" and then "App vB is ready to install.", the log says "Following Preview app
-   releases.", "Update available: B. Downloading...", and **Restart and install** appears. Do
-   not press it yet.
+   Downloading… NN%" with a bar under it that fills to the same percent (it moves back and forth
+   until the first percent arrives), and then "App vB is ready to install." with the bar gone. The
+   log says "Following Preview app releases.", "Update available: B. Downloading..." and "Update B
+   downloaded and ready to install.", with no percent lines between the last two, and **Restart
+   and install** appears. Do not press it yet.
 4. Still on that page, nothing should say `latest`, `beta` or `prerelease` anywhere.
 5. Promote it: `.\Scripts\Promote-Release.ps1 -Version B`.
    **Expect:** both checks pass ("includes everything on SDK develop", "is the latest stable
