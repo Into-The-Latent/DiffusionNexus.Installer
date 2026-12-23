@@ -71,7 +71,7 @@ afterwards; if a promotion stopped half way (un-marked but not latest), running 
 it. Like the release script, it edits the release under the first signed-in `gh` account that can
 write, and never switches accounts.
 
-Before it changes or builds anything, `New-Release.ps1` runs four gates. **0a** the packages
+Before it changes or builds anything, `New-Release.ps1` runs five gates. **0a** the packages
 token is set. **0b** a signed-in `gh` account can write to this repo: the active account if it
 can, otherwise the signed-in Into-The-Latent account; if neither can, it stops here, and no `gh
 auth switch` is ever needed (only the script's own upload uses that token). **0c**
@@ -87,7 +87,9 @@ archive hash, and a zip that matches its manifest. The fix is `pwsh Scripts/Upda
 commit; the gate refuses an uncommitted seed. Add `-AllowOlderCatalog` to ship an older stable
 release on purpose (exactly the release of its number, as `-Version N` embeds it); a seed ahead of
 stable, another catalog under stable's number, or a Preview manifest is refused with no override.
-A Preview build embeds the stable seed too, because promotion never rebuilds. A refusal
+A Preview build embeds the stable seed too, because promotion never rebuilds. **0e** the .NET SDK
+that `global.json` pins is installed; without it the run would stop at the publish, after the
+version was written. A refusal
 leaves the working tree untouched. Run either check on its own at any time with
 `pwsh Scripts/Test-SdkPin.ps1` or `pwsh Scripts/Test-CatalogSeed.ps1`.
 

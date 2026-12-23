@@ -701,3 +701,12 @@ The records are in `%LocalAppData%\ITL-Shared\install-history\`: `<id>.json` and
 8. Replace a record's `.log.txt` with a 20 MB text file. Press **Copy log**, then **View**. **Expect:** the clipboard holds the whole text; the page shows the last 1,000 lines with the note above them, and stays responsive.
 9. Open History from the top bar while an install is running, then press **Back**. **Expect:** the running install is in the list as "Running"; Back leads to the install screen, still running.
 10. Close the app and change `targetFolder` in a record's `.json` to a folder on a computer that is off (`\\\\192.0.2.1\\ai` in the file). Start the app and open History. **Expect:** all rows at once, and the pills and **Back** work; after about 20 seconds **Open folder** of that row greys out, with "This folder does not exist."
+
+## 14. Fooocus starts, the ACE-Step shortcut, Forge's pinned packages (SDK 2.8.1; SDK #113, #114, #115)
+
+Three faults of the install test of 2026-12-22. Use scratch install folders, and start every app the way a user does: with **Start app & close** on the result screen or with its shortcut, never with a command of your own. An app that starts for the first time installs or downloads more before its page appears.
+
+1. Install Fooocus and start it. **Expect:** its console never shows `ImportError: cannot import name 'body_limit' from 'starlette.middleware'`; after its first-run download the Fooocus page opens in the browser. Before the fix every new Fooocus install stopped at that error.
+2. Install ACE-Step with the shortcut options on. **Expect:** near its end the install log says "You can run ACE-Step using:" with a path that ends in `Start-ACE-Step.bat`; the Desktop and Start menu shortcuts point at that file, not at `Start-ACE-Step-API.bat`; a double click opens the interface. Shortcuts of an ACE-Step that was installed before are not repaired: make them again or install again.
+3. Install Stable Diffusion WebUI Forge. **Expect:** inside the initial setup, above the line "Initial setup completed successfully via launch.py", the install log says "Re-applying requirements_versions.txt after the extensions' installers..." and then "Pinned requirements are in place."; Forge starts and its page opens.
+4. Install Automatic1111. **Expect:** the same two log lines (there the pass finds every pin met), and it starts as before.

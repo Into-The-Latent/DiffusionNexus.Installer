@@ -17,7 +17,7 @@
   },
   {
     "name": "@types/node",
-    "version": "22.20.7",
+    "version": "22.20.8",
     "license": "MIT",
     "author": "",
     "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
@@ -33,7 +33,7 @@
   },
   {
     "name": "accepts",
-    "version": "1.3.8",
+    "version": "1.3.9",
     "license": "MIT",
     "author": "",
     "repository": "jshttp/accepts",
@@ -145,7 +145,7 @@
   },
   {
     "name": "js-yaml",
-    "version": "4.3.2",
+    "version": "4.3.3",
     "license": "MIT",
     "author": "Vladimir Zapparov <dervus.grim@gmail.com>",
     "repository": "nodeca/js-yaml",
@@ -209,7 +209,7 @@
   },
   {
     "name": "negotiator",
-    "version": "0.6.3",
+    "version": "0.6.5",
     "license": "MIT",
     "author": "",
     "repository": "jshttp/negotiator",
@@ -233,7 +233,7 @@
   },
   {
     "name": "sax",
-    "version": "1.6.1",
+    "version": "1.8.1",
     "license": "BlueOak-1.0.0",
     "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/)",
     "repository": "git+ssh://git@github.com/isaacs/sax-js.git",
@@ -265,7 +265,7 @@
   },
   {
     "name": "socket.io-parser",
-    "version": "4.2.7",
+    "version": "4.2.8",
     "license": "MIT",
     "author": "",
     "repository": "git+https://github.com/socketio/socket.io.git",
@@ -305,7 +305,7 @@
   },
   {
     "name": "ws",
-    "version": "8.23.1",
+    "version": "8.23.4",
     "license": "MIT",
     "author": "Einar Otto Stangvik <einaros@gmail.com> (http://2x.io)",
     "repository": "git+https://github.com/websockets/ws.git",
