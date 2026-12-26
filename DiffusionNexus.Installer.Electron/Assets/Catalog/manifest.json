@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 9,
+  "catalogVersion": 10,
   "channel": "Stable",
-  "commit": "d4e12ca3fbf85448b85eaad24ab41f23e2286b5b",
-  "generatedAt": "2026-12-13T09:00:42.586693+00:00",
+  "commit": "565b356ac2eea17f27d630dd65d92d15c1aa4bed",
+  "generatedAt": "2026-12-26T11:50:18.8992157+00:00",
   "sharedHash": "5772ffdc3786e6c41bebbc8d87ef5bf1c0511c5a2776b53ab30c34506fca5416",
   "hashVersion": 1,
   "archive": {
     "name": "catalog.zip",
-    "sha256": "c8bd8824935fe01b0a9f78ec4ad120437709517c65c1c2f2a978ffc693ac2d7c",
-    "bytes": 2280658
+    "sha256": "26e598c6d6102a2638c41f103281f0b90d65271a1fd6ad788baebcb20434f7ec",
+    "bytes": 2600792
   },
   "workloads": [
     {
@@ -92,6 +92,15 @@
       "isReleaseConfig": true,
       "target": "DiffusionNexusCore",
       "hash": "a06f8ccdee8a66fd5397009c02ff65187b1372a3ed1f28222c1d635399ae8229"
+    },
+    {
+      "id": "4d911bbc-4898-49da-960e-92cb2c545622",
+      "name": "ACE Music V1 Flash",
+      "version": 1,
+      "subVersion": 0,
+      "isReleaseConfig": true,
+      "target": "Installer",
+      "hash": "cfdde8a9d7fe5f1b56fea19ed3a3d954799599169ea5cdd582a476ed80c98031"
     },
     {
       "id": "5a0e080a-2dc3-4d48-98db-28c3b3aff7a7",
@@ -296,6 +305,16 @@
       "hash": "6a7233076c088b89444680f7ab2266a16a6f9f10aab5890c5868e62c2fae2d17"
     },
     {
+      "id": "123719f7-e1d3-48df-b415-392a052c2701",
+      "name": "2.ACE-Music-V1-Flash-Edit-the-Score by IntoTheLatent",
+      "version": 1,
+      "subVersion": 0,
+      "workloads": [
+        "4d911bbc-4898-49da-960e-92cb2c545622"
+      ],
+      "hash": "41745a343838ae30bb71dc4ec6b742479f459dd6a1806f605829af8bbf07a7b0"
+    },
+    {
       "id": "19b40e7a-1e36-4e3b-b7d8-588ab2ac7237",
       "name": "Image\u002BAudio2Video-LTX2-By IntoTheLatent",
       "version": 1,
@@ -345,6 +364,16 @@
         "be99376d-c213-4375-94d0-2a9a4a4dc92c"
       ],
       "hash": "1f5e63a7052bf2b61cd40a32f65a2ca802412c202b4d11a1ebccc313df934012"
+    },
+    {
+      "id": "47433e78-a8b2-40c8-b0b8-5e4b087bcca4",
+      "name": "1.ACE-Music-V1-Flash-Text-to-Music by IntoTheLatent",
+      "version": 1,
+      "subVersion": 0,
+      "workloads": [
+        "4d911bbc-4898-49da-960e-92cb2c545622"
+      ],
+      "hash": "499ae7db9b84ae9f93eb42590e45d071b1cea1d1ced89163da694376d9e23cf7"
     },
     {
       "id": "589b0ba3-00a4-4073-807b-1d30d556e9b3",
