@@ -34,6 +34,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
         "Stable Diffusion web UI",
         "Stable Diffusion WebUI Forge",
         "Fooocus",
+        "ACE Music V1 Flash",
         "ACE-Step-1.5",
         "AI-Toolkit",
         "Blanck-ComfyUI",
@@ -124,7 +125,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
     ]);
 
     [Fact]
-    public async Task Exactly_twenty_three_of_the_twenty_four_installer_workloads_are_installable()
+    public async Task Exactly_twenty_four_of_the_twenty_five_installer_workloads_are_installable()
     {
         var workloads = (await ReadCatalogWorkloadsAsync())
             .Where(w => w.WorkloadTarget == WorkloadTargetType.Installer)
@@ -137,7 +138,7 @@ public sealed class RealCatalogInstallabilityTests : IAsyncLifetime
         var blocked = workloads.Where(w => !registry.IsInstallable(w)).Select(w => w.Name).ToList();
 
         installable.Should().BeEquivalentTo(ExpectedInstallableNames,
-            "these are the twenty-three Installer-targeted workloads slice 2's modules cover");
+            "these are the twenty-four Installer-targeted workloads slice 2's modules cover");
         blocked.Should().BeEquivalentTo(workloads.Select(w => w.Name).Except(ExpectedInstallableNames),
             "Config535 must be blocked, not silently allowed");
         blocked.Should().Equal("Config535");
