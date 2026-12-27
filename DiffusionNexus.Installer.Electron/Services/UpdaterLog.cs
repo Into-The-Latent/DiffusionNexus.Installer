@@ -33,11 +33,11 @@ public enum AppUpdateStatus
 /// <remarks>
 /// Electron's <c>AutoUpdater</c> is a singleton owned by the main process, and its events do not
 /// arrive on a Blazor circuit: ElectronNET 0.5.2 runs each listener in a <c>Task.Run</c> of its own,
-/// so two events can run at the same time, and both alongside a check on yet another thread. That is
-/// what the state lock below is for. Subscribing to it directly from a component leaks: the
-/// component cannot detach its handlers again (each lambda is a distinct delegate instance, so
-/// <c>-=</c> silently removes nothing), and after a Blazor reconnect the old handlers keep firing
-/// against a dead circuit.
+/// so two events can run at the same time or in the other order, and both alongside a check on yet
+/// another thread. That is what the state lock below is for. Subscribing to it directly from a
+/// component leaks: the component cannot detach its handlers again (each lambda is a distinct delegate
+/// instance, so <c>-=</c> silently removes nothing), and after a Blazor reconnect the old handlers keep
+/// firing against a dead circuit.
 ///
 /// So the Electron events are wired exactly once at startup into this service, and components
 /// subscribe to <see cref="Changed"/> — a plain <see cref="Action"/> they CAN unsubscribe.
@@ -49,10 +49,11 @@ public sealed class UpdaterLog
     // Guards the lines only.
     private readonly Lock _gate = new();
 
-    // Guards the state: Status, Version, DownloadPercent, Error and the two switch fields below. Each mark
-    // reads, decides and writes them in one go, because the events overlap (see the remarks): a
-    // ForgetDownload between MarkUpdateReady's test and its write would offer the old channel's download.
-    // No event is raised and no line written while it is held, so no handler ever runs under it.
+    // Guards the state: Status, Version, DownloadPercent, Error and the four fields about switches and
+    // checks below. Each mark reads, decides and writes them in one go, because the events overlap (see
+    // the remarks): a ForgetDownload between MarkUpdateReady's test and its write would offer the old
+    // channel's download. No event is raised and no line written while it is held, so no handler ever
+    // runs under it.
     private readonly Lock _state = new();
 
     // True while the last line is the up-to-date entry. A repeated check that comes to the same answer
@@ -73,6 +74,17 @@ public sealed class UpdaterLog
     // not promise that order (each event has its own Task.Run), but the two are a network round trip
     // apart; should they ever swap, the answer is refused once and "Check for updates" gets it.
     private bool _checkedSinceSwitch;
+
+    // The version whose download was reported finished since the last "checking"; null when none was.
+    // With the version on disk already, electron-updater sends "available" and "downloaded" almost at the
+    // same moment, and either can be handled first (#97, the Studio's #112). MarkAvailable goes straight to
+    // Ready for this version: no further event would come to end a "Downloading".
+    private string? _finishedSinceChecking;
+
+    // "Checking" came and its answer has not. Until it does, a finished download this channel has not
+    // found may be the very one the answer names, so MarkUpdateReady leaves the decision to the answer.
+    // This trusts "checking" to be handled before the answer of the same check, as above.
+    private bool _awaitingAnswer;
 
     /// <summary>Raised after every mutation. Handlers must marshal to their own sync context.</summary>
     public event Action? Changed;
@@ -131,6 +143,8 @@ public sealed class UpdaterLog
         {
             _foundSinceSwitch = new HashSet<string>(StringComparer.Ordinal);
             _checkedSinceSwitch = false;
+            _finishedSinceChecking = null;
+            _awaitingAnswer = false;
 
             // Whenever an update was found, not only while Downloading or Ready: an overlapping check that
             // failed sets Failed while the download runs on.
@@ -197,6 +211,8 @@ public sealed class UpdaterLog
         lock (_state)
         {
             _checkedSinceSwitch = true;
+            _finishedSinceChecking = null;
+            _awaitingAnswer = true;
             KeepOrSet(AppUpdateStatus.Checking);
         }
 
@@ -206,16 +222,19 @@ public sealed class UpdaterLog
 
     public void MarkUpToDate()
     {
-        CheckAnswered?.Invoke();
-
         // As in MarkAvailable: after a switch, an answer before any "checking" is the previous
         // channel's (PR #85 review round 2). This channel was never asked, so it is not "up to date".
         bool fromPreviousChannel;
         lock (_state)
         {
-            fromPreviousChannel = _foundSinceSwitch is not null && !_checkedSinceSwitch;
+            _awaitingAnswer = false;
+            fromPreviousChannel = IsFromPreviousChannel();
             if (!fromPreviousChannel) KeepOrSet(AppUpdateStatus.UpToDate);
         }
+
+        // After the state: it ends the check's turn, and a check waiting for that turn must not have its
+        // own state written over.
+        CheckAnswered?.Invoke();
 
         if (fromPreviousChannel)
         {
@@ -240,7 +259,8 @@ public sealed class UpdaterLog
         string line;
         lock (_state)
         {
-            if (_foundSinceSwitch is not null && !_checkedSinceSwitch)
+            _awaitingAnswer = false;
+            if (IsFromPreviousChannel())
             {
                 line = $"A check from the previous channel answered ({version}); it is not offered. Check for updates again.";
             }
@@ -254,9 +274,17 @@ public sealed class UpdaterLog
                 _foundSinceSwitch?.Add(version);
 
                 // Set directly, not through KeepOrSet: a newer release found after one already downloaded
-                // replaces it, so Ready does not hold here.
-                Status = AppUpdateStatus.Downloading;
-                line = $"Update available: {version}. Downloading...";
+                // replaces it, so Ready does not hold here. Unless it is this version that is on disk (#97).
+                if (_finishedSinceChecking == version)
+                {
+                    Status = AppUpdateStatus.Ready;
+                    line = $"Update available: {version}. It is already downloaded and ready to install.";
+                }
+                else
+                {
+                    Status = AppUpdateStatus.Downloading;
+                    line = $"Update available: {version}. Downloading...";
+                }
             }
         }
 
@@ -294,17 +322,29 @@ public sealed class UpdaterLog
         string line;
         lock (_state)
         {
+            var finished = version ?? Version;
+            _finishedSinceChecking = finished;
+
             // After a switch, a finished download is offered only when a check on this channel found its
             // version. Anything else is a download the old channel started.
-            var finished = version ?? Version;
             if (_foundSinceSwitch is not null && (finished is null || !_foundSinceSwitch.Contains(finished)))
             {
                 var stale = finished ?? "an update";
 
+                if (_awaitingAnswer)
+                {
+                    // It may also be this check's own, with the answer handled after it (#97). MarkAvailable
+                    // then offers it; any other answer, or none, leaves it out. A version found before never started
+                    // downloading (see below), and the running check looks for it again.
+                    Status = AppUpdateStatus.Checking;
+                    Version = null;
+                    DownloadPercent = null;
+                    line = $"A download finished ({stale}). It is offered only if the running check finds it.";
+                }
                 // electron-updater does not start a second download while one runs: a check on the new
                 // channel that found another version was handed the old download instead. So that version
                 // never started downloading, and saying "Downloading" would be a lie for ever.
-                if (Version is { } waiting)
+                else if (Version is { } waiting)
                 {
                     Status = AppUpdateStatus.NotChecked;
                     Version = null;
@@ -318,9 +358,9 @@ public sealed class UpdaterLog
             }
             else
             {
-                Version = version ?? Version;
+                Version = finished;
                 Status = AppUpdateStatus.Ready;
-                line = $"Update {Version} downloaded and ready to install.";
+                line = $"Update {finished} downloaded and ready to install.";
             }
         }
 
@@ -332,6 +372,7 @@ public sealed class UpdaterLog
         var shown = Shortened(error);
         lock (_state)
         {
+            _awaitingAnswer = false;
             Error = shown;
 
             // An error is the only way a download ends other than Ready, and the event does not say
@@ -355,6 +396,7 @@ public sealed class UpdaterLog
         var shown = Shortened(message);
         lock (_state)
         {
+            _awaitingAnswer = false;
             Error = shown;
             KeepOrSet(AppUpdateStatus.Failed);
         }
@@ -392,6 +434,9 @@ public sealed class UpdaterLog
 
         Changed?.Invoke();
     }
+
+    /// <summary>Whether an answer that comes now is of a check started before the last channel switch. Only under the state lock.</summary>
+    private bool IsFromPreviousChannel() => _foundSinceSwitch is not null && !_checkedSinceSwitch;
 
     /// <summary>Sets the status unless a download is on offer. Only under the state lock.</summary>
     private void KeepOrSet(AppUpdateStatus status)
