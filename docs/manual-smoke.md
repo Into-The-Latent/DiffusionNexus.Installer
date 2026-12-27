@@ -568,7 +568,8 @@ Call the installed version `A` and the test version `B` (next patch number).
    **Expect:** `vB` is now offered and downloads. Once it is downloaded, both channels offer it: switch
    between Stable and Preview and press **Check for updates**, several times each. **Expect:** every
    check ends on "App vB is ready to install." with **Restart and install**; the App row never stays on
-   "Downloading…", and the log never says "it is not offered" about B (issue #97).
+   "Downloading…", and the log never says "it is not offered" about B (issue #97). End on Stable: the
+   radios save the channel, and the later steps take "on Stable" to be this copy without the variable.
 6. Press **Restart and install** on either copy. **Expect:** the app comes back as `B`.
 7. On the copy that is now `B`, publish nothing new and launch on Preview, then on Stable.
    **Expect:** "No update available" both times -- switching back to Stable never reinstalls
