@@ -176,6 +176,18 @@ public class UpdaterLogTests
     }
 
     [Fact]
+    public void An_up_to_date_answer_has_its_state_before_it_ends_the_checks_turn()
+    {
+        _log.MarkChecking();
+        AppUpdateStatus? seen = null;
+        _log.CheckAnswered += () => seen = _log.Status;
+
+        _log.MarkUpToDate();
+
+        seen.Should().Be(AppUpdateStatus.UpToDate);
+    }
+
+    [Fact]
     public void A_refreshed_entry_still_raises_changed()
     {
         _log.MarkChecking();
@@ -611,5 +623,185 @@ public class UpdaterLogTests
 
         _log.Status.Should().Be(AppUpdateStatus.UpToDate);
         _log.Lines.Should().Contain(l => l.StartsWith("No update available"));
+    }
+
+    // ----- #97 (the Studio's #112): "available" and "downloaded" of one check are sent almost at the same moment
+    // when the version is on disk already, and ElectronNET runs each handler in a Task.Run of its own, so either
+    // can be handled first -----
+
+    [Fact]
+    public void Downloaded_handled_before_found_after_a_channel_switch_is_offered()
+    {
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.19");
+        _log.MarkUpdateReady("3.0.19");
+        _log.ForgetDownload();
+
+        _log.MarkChecking();
+        _log.MarkUpdateReady("3.0.19");
+        _log.UpdateReady.Should().BeFalse("this channel has not found it yet");
+        _log.MarkAvailable("3.0.19");
+
+        _log.Status.Should().Be(AppUpdateStatus.Ready);
+        _log.Version.Should().Be("3.0.19");
+        _log.Lines.Should().NotContain(l => l.Contains("it is not offered"));
+        _log.Lines.Should().EndWith("Update available: 3.0.19. It is already downloaded and ready to install.");
+    }
+
+    [Fact]
+    public void Downloaded_handled_before_found_on_a_repeated_check_stays_ready()
+    {
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.19");
+        _log.MarkUpdateReady("3.0.19");
+
+        _log.MarkChecking();
+        _log.MarkUpdateReady("3.0.19");
+        _log.MarkAvailable("3.0.19");
+
+        _log.Status.Should().Be(AppUpdateStatus.Ready);
+        _log.Version.Should().Be("3.0.19");
+        _log.Lines.Should().EndWith("Update available: 3.0.19. It is already downloaded and ready to install.");
+    }
+
+    // The real thing: two pool threads, both orders and everything between them.
+    [Fact]
+    public async Task Found_and_downloaded_handled_at_the_same_time_always_end_ready()
+    {
+        for (var run = 0; run < 2000; run++)
+        {
+            var log = new UpdaterLog();
+            log.MarkAvailable("3.0.19");
+            log.ForgetDownload();
+            log.MarkChecking();
+
+            using var start = new Barrier(2);
+            await Task.WhenAll(
+                Task.Run(() => { start.SignalAndWait(); log.MarkAvailable("3.0.19"); }),
+                Task.Run(() => { start.SignalAndWait(); log.MarkUpdateReady("3.0.19"); }));
+
+            log.Status.Should().Be(AppUpdateStatus.Ready, "run {0} wrote: {1}", run, string.Join(" | ", log.Lines));
+            log.Version.Should().Be("3.0.19");
+            log.Lines.Should().NotContain(l => l.Contains("it is not offered"));
+        }
+    }
+
+    // The old channel's download can also finish while the new channel's check is under way. The answer decides.
+    [Fact]
+    public void A_stale_download_that_finishes_during_the_check_is_not_offered_when_the_check_finds_nothing()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkChecking();
+        _log.MarkUpdateReady("3.1.0");
+        _log.Status.Should().Be(AppUpdateStatus.Checking);
+        _log.MarkUpToDate();
+
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+        _log.UpdateAvailable.Should().BeFalse();
+        _log.Lines.Should().Contain("A download finished (3.1.0). It is offered only if the running check finds it.");
+    }
+
+    [Fact]
+    public void A_stale_download_that_finishes_during_the_check_is_not_offered_when_the_check_finds_another_version()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkChecking();
+        _log.MarkUpdateReady("3.1.0");
+        _log.MarkAvailable("3.0.16");
+
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        _log.Version.Should().Be("3.0.16");
+    }
+
+    // Once the answer is in, no check is under way to leave the decision to: the page would say "Checking" for ever.
+    [Fact]
+    public void A_stale_download_that_finishes_after_the_check_found_another_version_is_refused_at_once()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.16");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _log.Lines.Should().EndWith("A download from the previous channel finished (3.1.0); it is not offered. Check for updates again to download 3.0.16.");
+    }
+
+    // The switch ends the old channel's check too: its answer decides nothing here.
+    [Fact]
+    public void A_stale_download_that_finishes_between_the_switch_and_its_check_is_refused_at_once()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkChecking();
+        _log.ForgetDownload();
+
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _log.Lines.Should().EndWith("A download from the previous channel finished (3.1.0); it is not offered.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_stale_download_that_finishes_after_the_check_failed_is_refused_at_once(bool byAnErrorEvent)
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+
+        _log.MarkChecking();
+        if (byAnErrorEvent) _log.MarkFailed("offline"); else _log.MarkCheckFailed("offline");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.Lines.Should().EndWith("A download from the previous channel finished (3.1.0); it is not offered.");
+    }
+
+    // Stable found 3.0.16 but was handed the running 3.1.0 download, which finishes while the next check is under way.
+    [Fact]
+    public void A_stale_download_that_finishes_during_a_repeated_check_leaves_the_answer_to_that_check()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.16");
+
+        _log.MarkChecking();
+        _log.MarkUpdateReady("3.1.0");
+        _log.Status.Should().Be(AppUpdateStatus.Checking);
+        _log.Version.Should().BeNull();
+        _log.MarkCheckFailed("offline");
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed, "3.0.16 never started downloading");
+    }
+
+    // Only a finish reported since the last "checking" counts: the file may be gone by the next check.
+    [Fact]
+    public void A_download_finished_before_the_last_check_does_not_make_a_found_version_ready()
+    {
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.19");
+        _log.MarkUpdateReady("3.0.19");
+
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.19");
+
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+    }
+
+    [Fact]
+    public void A_newer_version_found_after_another_finished_still_downloads()
+    {
+        _log.MarkChecking();
+        _log.MarkUpdateReady("3.0.19");
+        _log.MarkAvailable("3.0.20");
+
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        _log.Version.Should().Be("3.0.20");
     }
 }
