@@ -248,8 +248,8 @@ public sealed class UpdaterLog
         {
             _checkedSinceSwitch = true;
 
-            // Its check is answered or given up on (#99). It still says that this channel was asked, which is
-            // all it is good for. A finished download stays noted: it may be the one an answer still to come
+            // Its check is answered or given up on (#99). As before, it is taken to say that this channel was
+            // asked, which is all it is good for. A finished download stays noted: it may be the one an answer still to come
             // names, when it was another check's or a download's error that ended this one's turn.
             if (_checkTurnOpen == false) return;
 
@@ -472,7 +472,7 @@ public sealed class UpdaterLog
         var shown = Shortened(message);
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             Error = shown;
             KeepOrSet(AppUpdateStatus.Failed);
         }
@@ -514,13 +514,13 @@ public sealed class UpdaterLog
     /// <summary>Whether an answer that comes now is of a check started before the last channel switch. Only under the state lock.</summary>
     private bool IsFromPreviousChannel() => _foundSinceSwitch is not null && !_checkedSinceSwitch;
 
-    /// <summary>An answer event came, and with it the end of the check's turn. Only under the state lock.</summary>
+    /// <summary>An answer event came, or the check was given up on: either ends its turn. Only under the state lock.</summary>
     private void EndWaitForAnswer()
     {
         _awaitingAnswer = false;
 
-        // Here, not only in the checker's EndCheckTurn: CheckAnswered only wakes the checker, and a "checking"
-        // can be handled before it gets there. Null stays null: no checker, no turns.
+        // Here, not only in the checker's EndCheckTurn: the checker gets there a moment after the answer, and a
+        // "checking" can be handled in between. Null stays null: no checker, no turns.
         if (_checkTurnOpen is not null) _checkTurnOpen = false;
     }
 

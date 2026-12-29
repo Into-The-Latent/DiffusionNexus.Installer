@@ -605,7 +605,7 @@ public class UpdaterLogTests
     }
 
     // #99, case 1: "up to date", "the check failed" and "checking" are what the old channel's check came to. The new
-    // channel was not asked yet, so the row says "Not checked yet." until its own check starts.
+    // channel was not asked yet.
     [Theory]
     [InlineData("up to date")]
     [InlineData("failed")]
@@ -859,6 +859,34 @@ public class UpdaterLogTests
 
         _log.Status.Should().Be(AppUpdateStatus.UpToDate);
         _log.Lines.Should().ContainSingle();
+    }
+
+    // The limit ran out. The checker says so first and closes the turn a moment later.
+    [Fact]
+    public void Checking_handled_after_the_check_was_given_up_leaves_the_row_on_failed()
+    {
+        _log.BeginCheckTurn();
+        _log.MarkCheckFailed("The update check did not answer within 90 seconds.");
+        _log.MarkChecking();
+        _log.EndCheckTurn();
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.Lines.Should().ContainSingle();
+    }
+
+    // An error ends the turn, and "downloaded" of a version on disk already is handled before both "checking" and "found".
+    // No further event would come to end a "Downloading" (#97).
+    [Fact]
+    public void A_late_checking_keeps_the_download_reported_finished_before_it()
+    {
+        _log.BeginCheckTurn();
+        _log.MarkFailed("503 from GitHub");
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.MarkChecking();
+        _log.MarkAvailable("3.1.0");
+
+        _log.Status.Should().Be(AppUpdateStatus.Ready);
     }
 
     [Fact]
