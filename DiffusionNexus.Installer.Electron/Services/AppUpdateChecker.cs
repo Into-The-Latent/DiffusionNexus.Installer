@@ -145,6 +145,9 @@ public sealed class AppUpdateChecker(
         // Before the check goes out, so that its answer cannot be missed. An answer logged before
         // this line belongs to an earlier check or download and says nothing about this one.
         log.CheckAnswered += OnAnswered;
+
+        // Tells a "checking" of this check from one handled only after its check was over (#99).
+        log.BeginCheckTurn();
         try
         {
             var check = shell.CheckForUpdatesAsync();
@@ -155,6 +158,7 @@ public sealed class AppUpdateChecker(
         }
         finally
         {
+            log.EndCheckTurn();
             log.CheckAnswered -= OnAnswered;
         }
     }

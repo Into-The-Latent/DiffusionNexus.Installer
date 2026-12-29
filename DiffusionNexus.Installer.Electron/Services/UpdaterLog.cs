@@ -49,11 +49,11 @@ public sealed class UpdaterLog
     // Guards the lines only.
     private readonly Lock _gate = new();
 
-    // Guards the state: Status, Version, DownloadPercent, Error and the four fields about switches and
-    // checks below. Each mark reads, decides and writes them in one go, because the events overlap (see
-    // the remarks): a ForgetDownload between MarkUpdateReady's test and its write would offer the old
-    // channel's download. No event is raised and no line written while it is held, so no handler ever
-    // runs under it.
+    // Guards the state: Status, Version, DownloadPercent, Error and the fields about switches, checks
+    // and a failed download below. Each mark reads, decides and writes them in one go, because the
+    // events overlap (see the remarks): a ForgetDownload between MarkUpdateReady's test and its write
+    // would offer the old channel's download. No event is raised and no line written while it is held,
+    // so no handler ever runs under it.
     private readonly Lock _state = new();
 
     // True while the last line is the up-to-date entry. A repeated check that comes to the same answer
@@ -72,7 +72,8 @@ public sealed class UpdaterLog
     // checker gave up on after its limit runs on in Electron). Until then an answer is the old channel's.
     // The rule trusts "checking" to be handled before the answer of the same check. ElectronNET does
     // not promise that order (each event has its own Task.Run), but the two are a network round trip
-    // apart; should they ever swap, the answer is refused once and "Check for updates" gets it.
+    // apart. Offline the error can be faster than that: should they swap right after a switch, the answer
+    // is refused once, the row says "Not checked yet." and "Check for updates" gets it.
     private bool _checkedSinceSwitch;
 
     // The version whose download was reported finished since the last "checking"; null when none was.
@@ -83,8 +84,20 @@ public sealed class UpdaterLog
 
     // "Checking" came and its answer has not. Until it does, a finished download this channel has not
     // found may be the very one the answer names, so MarkUpdateReady leaves the decision to the answer.
-    // This trusts "checking" to be handled before the answer of the same check, as above.
+    // A "checking" handled after the answer of its own check does not set it (see MarkChecking).
     private bool _awaitingAnswer;
+
+    // Whether a check of the checker's is out and not answered; null until the first one, and always in a
+    // log used without a checker. False makes a "checking" that comes now the late event of a check that
+    // is over (#99): offline, the error can be handled first, and nothing would end that "Checking".
+    private bool? _checkTurnOpen;
+
+    // An error came and may have been the running download's (see MarkFailed). One progress tick after it
+    // proves nothing: it can have been on its way when the download died (#99). Until a second one with
+    // another percent comes, the ticks change nothing; _tickSinceFailure is the first one's percent.
+    // "Checking" and "up to date" leave this standing, for they say nothing about the download either.
+    private bool _downloadInDoubt;
+    private int? _tickSinceFailure;
 
     /// <summary>Raised after every mutation. Handlers must marshal to their own sync context.</summary>
     public event Action? Changed;
@@ -134,7 +147,8 @@ public sealed class UpdaterLog
     /// <summary>
     /// The channel changed. From now on only a version a check on the new channel finds is offered
     /// (<see cref="MarkAvailable"/> records it); a download from the old channel that finishes later is
-    /// ignored by <see cref="MarkUpdateReady"/>. An update already found is no longer offered.
+    /// ignored by <see cref="MarkUpdateReady"/>. An update already found is no longer offered, and what the
+    /// old channel's check came to is no longer shown.
     /// </summary>
     public void ForgetDownload()
     {
@@ -145,19 +159,23 @@ public sealed class UpdaterLog
             _checkedSinceSwitch = false;
             _finishedSinceChecking = null;
             _awaitingAnswer = false;
+            SetDownloadInDoubt(false);
 
             // Whenever an update was found, not only while Downloading or Ready: an overlapping check that
             // failed sets Failed while the download runs on.
             dropped = Version;
-            if (dropped is not null)
-            {
-                Status = AppUpdateStatus.NotChecked;
-                Version = null;
-                DownloadPercent = null;
-            }
+            Version = null;
+            DownloadPercent = null;
+            Error = null;
+
+            // "Up to date" and "failed" too are the old channel's (#99, the Studio's #116): should this channel's
+            // check be handed the old one, its answer is refused and would leave them standing. A build without
+            // an updater is that on every channel.
+            if (Status is not (AppUpdateStatus.Unavailable or AppUpdateStatus.NotInstalledBuild)) Status = AppUpdateStatus.NotChecked;
         }
 
         if (dropped is not null) Append($"Channel switched: the {dropped} update is no longer offered.");
+        else Changed?.Invoke();
     }
 
     private enum LineKind
@@ -206,11 +224,35 @@ public sealed class UpdaterLog
         if (first) Append("This build is not installed, so there is no app update to check for.");
     }
 
+    /// <summary>A check is about to go out. <see cref="AppUpdateChecker"/> runs one at a time and calls this for each.</summary>
+    public void BeginCheckTurn()
+    {
+        lock (_state)
+        {
+            _checkTurnOpen = true;
+        }
+    }
+
+    /// <summary>That check is over, answered or not. An answer has closed the turn already (see <see cref="EndWaitForAnswer"/>).</summary>
+    public void EndCheckTurn()
+    {
+        lock (_state)
+        {
+            _checkTurnOpen = false;
+        }
+    }
+
     public void MarkChecking()
     {
         lock (_state)
         {
             _checkedSinceSwitch = true;
+
+            // Its check is answered or given up on (#99). As before, it is taken to say that this channel was
+            // asked, which is all it is good for. A finished download stays noted: it may be the one an answer still to come
+            // names, when it was another check's or a download's error that ended this one's turn.
+            if (_checkTurnOpen == false) return;
+
             _finishedSinceChecking = null;
             _awaitingAnswer = true;
             KeepOrSet(AppUpdateStatus.Checking);
@@ -227,7 +269,7 @@ public sealed class UpdaterLog
         bool fromPreviousChannel;
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             fromPreviousChannel = IsFromPreviousChannel();
             if (!fromPreviousChannel) KeepOrSet(AppUpdateStatus.UpToDate);
         }
@@ -259,7 +301,7 @@ public sealed class UpdaterLog
         string line;
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             if (IsFromPreviousChannel())
             {
                 line = $"A check from the previous channel answered ({version}); it is not offered. Check for updates again.";
@@ -268,6 +310,7 @@ public sealed class UpdaterLog
             {
                 Version = version;
                 DownloadPercent = null;
+                SetDownloadInDoubt(false);
 
                 // A version this channel offers. The running download may still be another channel's: only its
                 // finish tells, by its version (MarkUpdateReady).
@@ -300,11 +343,23 @@ public sealed class UpdaterLog
             // After a switch with nothing found on this channel, a tick can only be the old channel's download.
             if (Version is null && _foundSinceSwitch is not null) return;
 
-            if (DownloadPercent == whole) return;
+            if (_downloadInDoubt)
+            {
+                // The first tick since the error may be a dead download's last one, handled late: shown, it would
+                // leave "Downloading" standing still (#99). It is only remembered.
+                _tickSinceFailure ??= whole;
+                if (_tickSinceFailure == whole) return;
+
+                SetDownloadInDoubt(false);
+            }
+            else if (DownloadPercent == whole)
+            {
+                return;
+            }
 
             DownloadPercent = whole;
 
-            // Progress is proof the download is alive. A failure may have ended Downloading (see
+            // Progress that goes on is proof the download is alive. A failure may have ended Downloading (see
             // MarkFailed) when it was an overlapping check that failed, not the download.
             if (Status != AppUpdateStatus.Ready && Version is not null) Status = AppUpdateStatus.Downloading;
         }
@@ -324,6 +379,7 @@ public sealed class UpdaterLog
         {
             var finished = version ?? Version;
             _finishedSinceChecking = finished;
+            SetDownloadInDoubt(false);
 
             // After a switch, a finished download is offered only when a check on this channel found its
             // version. Anything else is a download the old channel started.
@@ -369,20 +425,40 @@ public sealed class UpdaterLog
 
     public void MarkFailed(string? error)
     {
+        // As in MarkAvailable: after a switch, an error before any "checking" is of a check or a download the
+        // previous channel started (#99). Once a check of this channel has started it counts, whatever it is
+        // about: the event does not say, and a failure of this channel's must not be lost.
+        bool fromPreviousChannel;
         var shown = Shortened(error);
         lock (_state)
         {
-            _awaitingAnswer = false;
-            Error = shown;
+            EndWaitForAnswer();
+            fromPreviousChannel = IsFromPreviousChannel();
 
             // An error is the only way a download ends other than Ready, and the event does not say
             // whether the download or an overlapping check failed -- so it must get through, or a
-            // dead download would read "Downloading" for ever. MarkProgress undoes a false alarm.
+            // dead download would read "Downloading" for ever. MarkProgress undoes a false alarm, on the
+            // second tick after it: a live download reads "failed" for one tick longer, a dead one for good.
             // A download already on disk is beyond any later error.
-            if (Status != AppUpdateStatus.Ready) Status = AppUpdateStatus.Failed;
+            if (!fromPreviousChannel)
+            {
+                Error = shown;
+                if (Status != AppUpdateStatus.Ready)
+                {
+                    Status = AppUpdateStatus.Failed;
+                    SetDownloadInDoubt(true);
+                }
+            }
         }
 
         CheckAnswered?.Invoke();
+
+        if (fromPreviousChannel)
+        {
+            Append($"An error from the previous channel's check or download; it does not count for this channel: {error}");
+            return;
+        }
+
         Changed?.Invoke();
         Append($"Updater error: {error}");
     }
@@ -396,7 +472,7 @@ public sealed class UpdaterLog
         var shown = Shortened(message);
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             Error = shown;
             KeepOrSet(AppUpdateStatus.Failed);
         }
@@ -437,6 +513,23 @@ public sealed class UpdaterLog
 
     /// <summary>Whether an answer that comes now is of a check started before the last channel switch. Only under the state lock.</summary>
     private bool IsFromPreviousChannel() => _foundSinceSwitch is not null && !_checkedSinceSwitch;
+
+    /// <summary>An answer event came, or the check was given up on: either ends its turn. Only under the state lock.</summary>
+    private void EndWaitForAnswer()
+    {
+        _awaitingAnswer = false;
+
+        // Here, not only in the checker's EndCheckTurn: the checker gets there a moment after the answer, and a
+        // "checking" can be handled in between. Null stays null: no checker, no turns.
+        if (_checkTurnOpen is not null) _checkTurnOpen = false;
+    }
+
+    /// <summary>Starts or ends the wait for two ticks that differ. Only under the state lock.</summary>
+    private void SetDownloadInDoubt(bool inDoubt)
+    {
+        _downloadInDoubt = inDoubt;
+        _tickSinceFailure = null;
+    }
 
     /// <summary>Sets the status unless a download is on offer. Only under the state lock.</summary>
     private void KeepOrSet(AppUpdateStatus status)

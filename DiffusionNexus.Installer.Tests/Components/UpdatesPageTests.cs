@@ -725,6 +725,51 @@ public class UpdatesPageTests : BunitContext
         page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(3));
     }
 
+    // #99, case 1: Preview's failure stayed on the row after the click on Stable, until the next press.
+    [Fact]
+    public async Task The_old_channels_failure_goes_at_the_switch_while_another_check_still_runs()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        var page = Render<UpdatesPage>();
+        _appUpdater.CheckGate = new TaskCompletionSource();
+        var running = Services.GetRequiredService<AppUpdateChecker>().CheckAsync();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkCheckFailed("The update check did not answer within 90 seconds.");
+        page.WaitForAssertion(() => page.Find(".app-status").TextContent.Trim()
+            .Should().Be("The app check failed: The update check did not answer within 90 seconds."));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        page.WaitForAssertion(() => page.Find(".app-status").TextContent.Trim()
+            .Should().Be("Checking the app…", "the new channel's check is waiting its turn"));
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _appUpdater.Calls.Count(c => c == "check").Should().Be(1, "the switch's own check is still waiting its turn");
+
+        _appUpdater.CheckGate.SetResult();
+        await running;
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(2));
+    }
+
+    // Once the switch is over nothing is asked any more: an answer that did not count leaves "Not checked yet.".
+    [Fact]
+    public void After_a_switch_whose_check_came_to_nothing_the_row_says_not_checked_yet()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        _appUpdater.UpdateConfigPath = "app-update.yml";     // an installed build; Stable never reads the file
+        _appUpdater.CheckGate = new TaskCompletionSource();
+        _log.MarkUpToDate();
+        var page = Render<UpdatesPage>();
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+        page.WaitForAssertion(() => page.Find(".app-status").TextContent.Trim().Should().Be("Checking the app…"));
+
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");        // the old channel's: no "checking" since the switch
+
+        page.WaitForAssertion(() => page.Find(".app-status").TextContent.Trim().Should().Be("Not checked yet."));
+    }
+
     // Review round 3 of PR #85: a click on the channel already in effect (a second click that the
     // coordinator refuses lands the same way) is no switch, so this channel's update stays on offer.
     [Fact]
