@@ -597,6 +597,20 @@ Call the installed version `A` and the test version `B` (next patch number).
     Available** go; the log says "Channel switched: the P update is no longer offered."; after
     closing and starting again the app is still the installed version. Switching back to Preview
     offers `P` again.
+12. The App row shows only what is still true (issue #99). Same setup as step 11, with `P` not downloaded
+    yet. The order of the updater's events decides three of these, so do each a few times.
+    - Disconnect the network and press **Check for updates**. **Expect:** the App row ends on "The app
+      check failed: …" every time; it never stays on "Checking the app…".
+    - Still offline, switch the channel. **Expect:** the old channel's failure goes at once: "Not checked
+      yet." until the new channel's own check says something. If that check's error overtakes its
+      "checking", the row stays on "Not checked yet." and the log has the error.
+    - Connect again and press **Check for updates** on Preview. Disconnect while `P` downloads. **Expect:**
+      once the log says "Updater error", the row reads "The app check failed: …" and does not go back to
+      "Downloading… NN%". Connect and press again: the download starts again.
+    - Disconnect during the download again and switch to Stable at once, before the error comes.
+      **Expect:** an error that comes before Stable's own check has started is in the log as "An error from
+      the previous channel's check or download; it does not count for this channel: …", and the row does
+      not say "failed" because of it.
 
 ## 9. Announcements banner
 
