@@ -828,6 +828,109 @@ public class UpdaterLogTests
         _log.Lines.Should().EndWith("Updater error: offline");
     }
 
+    // ----- #99, case 4: offline, press "Check for updates", and the error is handled before the "checking" event of the
+    // same check. The row stayed on "Checking the app…" until the next press. The checker opens and closes the turn -----
+
+    // The answer closes the turn itself: the checker comes to closing it a moment later, and "checking" can be handled in between.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Checking_handled_after_its_own_error_leaves_the_row_on_failed(bool beforeTheCheckerClosedTheTurn)
+    {
+        _log.BeginCheckTurn();
+        _log.MarkFailed("net::ERR_INTERNET_DISCONNECTED");
+
+        if (beforeTheCheckerClosedTheTurn) _log.MarkChecking();
+        _log.EndCheckTurn();
+        if (!beforeTheCheckerClosedTheTurn) _log.MarkChecking();
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.Error.Should().Be("net::ERR_INTERNET_DISCONNECTED");
+        _log.Lines.Should().Equal("Updater error: net::ERR_INTERNET_DISCONNECTED");
+    }
+
+    [Fact]
+    public void Checking_handled_after_up_to_date_leaves_the_row_on_up_to_date()
+    {
+        _log.BeginCheckTurn();
+        _log.MarkUpToDate();
+        _log.MarkChecking();
+        _log.EndCheckTurn();
+
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+        _log.Lines.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Checking_in_its_turn_shows_as_before()
+    {
+        _log.BeginCheckTurn();
+        _log.MarkFailed("net::ERR_INTERNET_DISCONNECTED");
+        _log.EndCheckTurn();
+
+        _log.BeginCheckTurn();
+        _log.MarkChecking();
+        _log.Status.Should().Be(AppUpdateStatus.Checking);
+        _log.Lines.Should().EndWith("Checking for updates...");
+        _log.MarkUpToDate();
+        _log.EndCheckTurn();
+
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+    }
+
+    // The late "checking" waits for no answer: a stale download that finishes now must not bring "Checking" up either.
+    [Fact]
+    public void After_a_late_checking_a_stale_download_is_refused_at_once()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+        _log.BeginCheckTurn();
+        _log.MarkFailed("net::ERR_INTERNET_DISCONNECTED");
+        _log.EndCheckTurn();
+        _log.MarkChecking();
+
+        _log.MarkUpdateReady("3.1.0");
+
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _log.Lines.Should().EndWith("A download from the previous channel finished (3.1.0); it is not offered.");
+    }
+
+    // The old channel's download dies just after the new channel's check went out, before its "checking" is handled. The
+    // error ends the turn, but the check is this channel's, so its answer must count.
+    [Fact]
+    public void A_late_checking_still_says_that_this_channel_was_asked()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+        _log.BeginCheckTurn();
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+        _log.EndCheckTurn();
+
+        _log.MarkChecking();
+        _log.MarkAvailable("3.0.16");
+
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        _log.Version.Should().Be("3.0.16");
+    }
+
+    // The real thing: two pool threads, both orders and everything between them, with the checker's own closing after the error.
+    [Fact]
+    public async Task Checking_and_its_error_handled_at_the_same_time_always_end_failed()
+    {
+        for (var run = 0; run < 2000; run++)
+        {
+            var log = new UpdaterLog();
+            log.BeginCheckTurn();
+
+            using var start = new Barrier(2);
+            await Task.WhenAll(
+                Task.Run(() => { start.SignalAndWait(); log.MarkChecking(); }),
+                Task.Run(() => { start.SignalAndWait(); log.MarkFailed("offline"); log.EndCheckTurn(); }));
+
+            log.Status.Should().Be(AppUpdateStatus.Failed, "run {0} wrote: {1}", run, string.Join(" | ", log.Lines));
+        }
+    }
+
     // ----- #97 (the Studio's #112): "available" and "downloaded" of one check are sent almost at the same moment
     // when the version is on disk already, and ElectronNET runs each handler in a Task.Run of its own, so either
     // can be handled first -----

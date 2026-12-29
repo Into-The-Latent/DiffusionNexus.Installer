@@ -72,7 +72,8 @@ public sealed class UpdaterLog
     // checker gave up on after its limit runs on in Electron). Until then an answer is the old channel's.
     // The rule trusts "checking" to be handled before the answer of the same check. ElectronNET does
     // not promise that order (each event has its own Task.Run), but the two are a network round trip
-    // apart; should they ever swap, the answer is refused once and "Check for updates" gets it.
+    // apart. Offline the error can be faster than that: should they swap right after a switch, the answer
+    // is refused once, the row says "Not checked yet." and "Check for updates" gets it.
     private bool _checkedSinceSwitch;
 
     // The version whose download was reported finished since the last "checking"; null when none was.
@@ -83,8 +84,13 @@ public sealed class UpdaterLog
 
     // "Checking" came and its answer has not. Until it does, a finished download this channel has not
     // found may be the very one the answer names, so MarkUpdateReady leaves the decision to the answer.
-    // This trusts "checking" to be handled before the answer of the same check, as above.
+    // A "checking" handled after the answer of its own check does not set it (see MarkChecking).
     private bool _awaitingAnswer;
+
+    // Whether a check of the checker's is out and not answered; null until the first one, and always in a
+    // log used without a checker. False makes a "checking" that comes now the late event of a check that
+    // is over (#99): offline, the error can be handled first, and nothing would end that "Checking".
+    private bool? _checkTurnOpen;
 
     // An error came and may have been the running download's (see MarkFailed). One progress tick after it
     // proves nothing: it can have been on its way when the download died (#99). Until a second one with
@@ -218,11 +224,35 @@ public sealed class UpdaterLog
         if (first) Append("This build is not installed, so there is no app update to check for.");
     }
 
+    /// <summary>A check is about to go out. <see cref="AppUpdateChecker"/> runs one at a time and calls this for each.</summary>
+    public void BeginCheckTurn()
+    {
+        lock (_state)
+        {
+            _checkTurnOpen = true;
+        }
+    }
+
+    /// <summary>That check is over, answered or not. An answer has closed the turn already (see <see cref="EndWaitForAnswer"/>).</summary>
+    public void EndCheckTurn()
+    {
+        lock (_state)
+        {
+            _checkTurnOpen = false;
+        }
+    }
+
     public void MarkChecking()
     {
         lock (_state)
         {
             _checkedSinceSwitch = true;
+
+            // Its check is answered or given up on (#99). It still says that this channel was asked, which is
+            // all it is good for. A finished download stays noted: it may be the one an answer still to come
+            // names, when it was another check's or a download's error that ended this one's turn.
+            if (_checkTurnOpen == false) return;
+
             _finishedSinceChecking = null;
             _awaitingAnswer = true;
             KeepOrSet(AppUpdateStatus.Checking);
@@ -239,7 +269,7 @@ public sealed class UpdaterLog
         bool fromPreviousChannel;
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             fromPreviousChannel = IsFromPreviousChannel();
             if (!fromPreviousChannel) KeepOrSet(AppUpdateStatus.UpToDate);
         }
@@ -271,7 +301,7 @@ public sealed class UpdaterLog
         string line;
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             if (IsFromPreviousChannel())
             {
                 line = $"A check from the previous channel answered ({version}); it is not offered. Check for updates again.";
@@ -402,7 +432,7 @@ public sealed class UpdaterLog
         var shown = Shortened(error);
         lock (_state)
         {
-            _awaitingAnswer = false;
+            EndWaitForAnswer();
             fromPreviousChannel = IsFromPreviousChannel();
 
             // An error is the only way a download ends other than Ready, and the event does not say
@@ -483,6 +513,16 @@ public sealed class UpdaterLog
 
     /// <summary>Whether an answer that comes now is of a check started before the last channel switch. Only under the state lock.</summary>
     private bool IsFromPreviousChannel() => _foundSinceSwitch is not null && !_checkedSinceSwitch;
+
+    /// <summary>An answer event came, and with it the end of the check's turn. Only under the state lock.</summary>
+    private void EndWaitForAnswer()
+    {
+        _awaitingAnswer = false;
+
+        // Here, not only in the checker's EndCheckTurn: CheckAnswered only wakes the checker, and a "checking"
+        // can be handled before it gets there. Null stays null: no checker, no turns.
+        if (_checkTurnOpen is not null) _checkTurnOpen = false;
+    }
 
     /// <summary>Starts or ends the wait for two ticks that differ. Only under the state lock.</summary>
     private void SetDownloadInDoubt(bool inDoubt)
