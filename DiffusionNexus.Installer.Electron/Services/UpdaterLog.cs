@@ -50,10 +50,10 @@ public sealed class UpdaterLog
     private readonly Lock _gate = new();
 
     // Guards the state: Status, Version, DownloadPercent, Error and the fields about switches, checks
-    // and a failed download below. Each mark reads, decides and writes them in one go, because the events overlap (see
-    // the remarks): a ForgetDownload between MarkUpdateReady's test and its write would offer the old
-    // channel's download. No event is raised and no line written while it is held, so no handler ever
-    // runs under it.
+    // and a failed download below. Each mark reads, decides and writes them in one go, because the
+    // events overlap (see the remarks): a ForgetDownload between MarkUpdateReady's test and its write
+    // would offer the old channel's download. No event is raised and no line written while it is held,
+    // so no handler ever runs under it.
     private readonly Lock _state = new();
 
     // True while the last line is the up-to-date entry. A repeated check that comes to the same answer
