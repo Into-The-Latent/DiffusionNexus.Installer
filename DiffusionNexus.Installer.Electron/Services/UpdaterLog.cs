@@ -395,25 +395,40 @@ public sealed class UpdaterLog
 
     public void MarkFailed(string? error)
     {
+        // As in MarkAvailable: after a switch, an error before any "checking" is of a check or a download the
+        // previous channel started (#99). Once a check of this channel has started it counts, whatever it is
+        // about: the event does not say, and a failure of this channel's must not be lost.
+        bool fromPreviousChannel;
         var shown = Shortened(error);
         lock (_state)
         {
             _awaitingAnswer = false;
-            Error = shown;
+            fromPreviousChannel = IsFromPreviousChannel();
 
             // An error is the only way a download ends other than Ready, and the event does not say
             // whether the download or an overlapping check failed -- so it must get through, or a
             // dead download would read "Downloading" for ever. MarkProgress undoes a false alarm, on the
             // second tick after it: a live download reads "failed" for one tick longer, a dead one for good.
             // A download already on disk is beyond any later error.
-            if (Status != AppUpdateStatus.Ready)
+            if (!fromPreviousChannel)
             {
-                Status = AppUpdateStatus.Failed;
-                SetDownloadInDoubt(true);
+                Error = shown;
+                if (Status != AppUpdateStatus.Ready)
+                {
+                    Status = AppUpdateStatus.Failed;
+                    SetDownloadInDoubt(true);
+                }
             }
         }
 
         CheckAnswered?.Invoke();
+
+        if (fromPreviousChannel)
+        {
+            Append($"An error from the previous channel's check or download; it does not count for this channel: {error}");
+            return;
+        }
+
         Changed?.Invoke();
         Append($"Updater error: {error}");
     }

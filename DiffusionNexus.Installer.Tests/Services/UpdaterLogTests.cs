@@ -776,6 +776,58 @@ public class UpdaterLogTests
         _log.Lines.Should().Contain(l => l.StartsWith("No update available"));
     }
 
+    // ----- #99, case 3: switch the channel, and the check or download of the old channel fails after it. The row said
+    // "The app check failed" for the new channel -----
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_error_of_the_old_channel_after_the_switch_does_not_count(bool ofADownload)
+    {
+        _log.MarkChecking();
+        if (ofADownload) _log.MarkAvailable("3.1.0");
+        _log.ForgetDownload();
+        var answered = 0;
+        _log.CheckAnswered += () => answered++;
+
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        answered.Should().Be(1, "the turn of the check after the switch must still end");
+        _log.Status.Should().Be(AppUpdateStatus.NotChecked);
+        _log.Error.Should().BeNull();
+        _log.Lines.Should().EndWith("An error from the previous channel's check or download; it does not count for this channel: net::ERR_CONNECTION_RESET");
+        _log.Lines.Should().NotContain(l => l.StartsWith("Updater error"));
+    }
+
+    // The new channel's own failure stands: a check that got no answer, then the old channel's error.
+    [Fact]
+    public void Such_an_error_does_not_replace_what_this_channels_check_came_to()
+    {
+        _log.MarkChecking();
+        _log.ForgetDownload();
+        _log.MarkCheckFailed("The update check did not answer within 90 seconds.");
+
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.Error.Should().Be("The update check did not answer within 90 seconds.");
+    }
+
+    [Fact]
+    public void An_error_after_a_check_of_the_new_channel_started_counts()
+    {
+        _log.MarkChecking();
+        _log.ForgetDownload();
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        _log.MarkChecking();
+        _log.MarkFailed("offline");
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.Error.Should().Be("offline");
+        _log.Lines.Should().EndWith("Updater error: offline");
+    }
+
     // ----- #97 (the Studio's #112): "available" and "downloaded" of one check are sent almost at the same moment
     // when the version is on disk already, and ElectronNET runs each handler in a Task.Run of its own, so either
     // can be handled first -----
