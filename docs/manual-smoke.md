@@ -602,8 +602,8 @@ Call the installed version `A` and the test version `B` (next patch number).
     - Disconnect the network and press **Check for updates**. **Expect:** the App row ends on "The app
       check failed: …" every time; it never stays on "Checking the app…".
     - Still offline, switch the channel (answer **Switch** if it asks). **Expect:** the old channel's
-      failure goes at once: "Not checked yet." until the new channel's own check says something. If that
-      check's error overtakes its "checking", the row stays on "Not checked yet." and the log has the error.
+      failure goes at once: "Checking the app…" until the new channel's own check says something. If that
+      check's error overtakes its "checking", the row ends on "Not checked yet." and the log has the error.
     - Connect again and press **Check for updates** on Preview. Disconnect while `P` downloads. **Expect:**
       once the log says "Updater error", the row reads "The app check failed: …" and does not go back to
       "Downloading… NN%". Connect and press again: the download starts again.
