@@ -134,7 +134,8 @@ public sealed class UpdaterLog
     /// <summary>
     /// The channel changed. From now on only a version a check on the new channel finds is offered
     /// (<see cref="MarkAvailable"/> records it); a download from the old channel that finishes later is
-    /// ignored by <see cref="MarkUpdateReady"/>. An update already found is no longer offered.
+    /// ignored by <see cref="MarkUpdateReady"/>. An update already found is no longer offered, and what the
+    /// old channel's check came to is no longer shown.
     /// </summary>
     public void ForgetDownload()
     {
@@ -149,15 +150,18 @@ public sealed class UpdaterLog
             // Whenever an update was found, not only while Downloading or Ready: an overlapping check that
             // failed sets Failed while the download runs on.
             dropped = Version;
-            if (dropped is not null)
-            {
-                Status = AppUpdateStatus.NotChecked;
-                Version = null;
-                DownloadPercent = null;
-            }
+            Version = null;
+            DownloadPercent = null;
+            Error = null;
+
+            // "Up to date" and "failed" too are the old channel's (#99, the Studio's #116): should this channel's
+            // check be handed the old one, its answer is refused and would leave them standing. A build without
+            // an updater is that on every channel.
+            if (Status is not (AppUpdateStatus.Unavailable or AppUpdateStatus.NotInstalledBuild)) Status = AppUpdateStatus.NotChecked;
         }
 
         if (dropped is not null) Append($"Channel switched: the {dropped} update is no longer offered.");
+        else Changed?.Invoke();
     }
 
     private enum LineKind

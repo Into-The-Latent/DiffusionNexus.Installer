@@ -725,6 +725,30 @@ public class UpdatesPageTests : BunitContext
         page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(3));
     }
 
+    // #99, case 1: Preview's failure stayed on the row after the click on Stable, until the next press.
+    [Fact]
+    public async Task The_old_channels_failure_goes_at_the_switch_while_another_check_still_runs()
+    {
+        Register(InstallPhase.Idle, appUpdateReady: false);
+        _catalog.Channel = CatalogChannel.Preview;
+        var page = Render<UpdatesPage>();
+        _appUpdater.CheckGate = new TaskCompletionSource();
+        var running = Services.GetRequiredService<AppUpdateChecker>().CheckAsync();
+        page.WaitForAssertion(() => _appUpdater.Calls.Should().EndWith("check"));
+        _log.MarkCheckFailed("The update check did not answer within 90 seconds.");
+        page.WaitForAssertion(() => page.Find(".app-status").TextContent.Trim()
+            .Should().Be("The app check failed: The update check did not answer within 90 seconds."));
+
+        page.Find(Radio(CatalogChannel.Stable)).Change("Stable");
+
+        page.WaitForAssertion(() => page.Find(".app-status").TextContent.Trim().Should().Be("Not checked yet."));
+        _appUpdater.Calls.Count(c => c == "check").Should().Be(1, "the switch's own check is still waiting its turn");
+
+        _appUpdater.CheckGate.SetResult();
+        await running;
+        page.WaitForAssertion(() => _appUpdater.Calls.Count(c => c == "check").Should().Be(2));
+    }
+
     // Review round 3 of PR #85: a click on the channel already in effect (a second click that the
     // coordinator refuses lands the same way) is no switch, so this channel's update stays on offer.
     [Fact]
