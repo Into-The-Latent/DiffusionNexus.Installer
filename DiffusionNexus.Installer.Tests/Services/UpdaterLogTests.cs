@@ -297,9 +297,9 @@ public class UpdaterLogTests
 
     // An error is the only way a download ends other than Ready, so it must get through -- but
     // the error event does not say whether it was the download or an overlapping check that
-    // failed. Progress arriving afterwards proves the download is alive.
+    // failed. Progress that goes on afterwards proves the download is alive.
     [Fact]
-    public void A_failure_ends_a_download_and_progress_after_it_brings_the_download_back()
+    public void A_failure_ends_a_download_and_progress_that_goes_on_after_it_brings_the_download_back()
     {
         _log.MarkAvailable("3.1.0");
 
@@ -307,9 +307,117 @@ public class UpdaterLogTests
         _log.Status.Should().Be(AppUpdateStatus.Failed);
 
         _log.MarkProgress(60);
+        _log.Status.Should().Be(AppUpdateStatus.Failed, "one tick can be left over from a dead download (#99)");
+        _log.MarkProgress(61);
 
         _log.Status.Should().Be(AppUpdateStatus.Downloading);
-        _log.DownloadPercent.Should().Be(60);
+        _log.DownloadPercent.Should().Be(61);
+    }
+
+    // ----- #99, case 2: a download failed, and a tick that was still on its way is handled after the error. The row
+    // read "Downloading… 41%" and stood still until a check found the update again -----
+
+    [Fact]
+    public void One_tick_handled_after_the_downloads_error_leaves_the_row_on_failed()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkProgress(40);
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+        var raised = 0;
+        _log.Changed += () => raised++;
+
+        _log.MarkProgress(41);
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.Error.Should().Be("net::ERR_CONNECTION_RESET");
+        _log.DownloadPercent.Should().Be(40);
+        raised.Should().Be(0, "nothing on the page changed");
+    }
+
+    // 41.0 and 41.4 are both "41%": that says no more than one of them.
+    [Fact]
+    public void The_same_percent_twice_after_the_error_is_no_proof()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        _log.MarkProgress(41);
+        _log.MarkProgress(41.4);
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+    }
+
+    // The first tick can repeat the percent shown before the error, and the second can be that percent.
+    [Theory]
+    [InlineData(40, 41)]
+    [InlineData(39, 40)]
+    public void The_percent_shown_before_the_error_counts_like_any_other(int first, int second)
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkProgress(40);
+        _log.MarkFailed("503 from GitHub");
+
+        _log.MarkProgress(first);
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+        _log.MarkProgress(second);
+
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        _log.DownloadPercent.Should().Be(second);
+    }
+
+    [Fact]
+    public void A_second_error_starts_the_count_again()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkFailed("503 from GitHub");
+        _log.MarkProgress(41);
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        _log.MarkProgress(42);
+
+        _log.Status.Should().Be(AppUpdateStatus.Failed);
+    }
+
+    // "Checking" and "up to date" say nothing about the download, and "up to date" would not take a "Downloading" away again.
+    [Fact]
+    public void A_late_tick_during_the_next_check_does_not_bring_the_dead_download_back()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        _log.MarkChecking();
+        _log.MarkProgress(41);
+        _log.Status.Should().Be(AppUpdateStatus.Checking);
+        _log.MarkUpToDate();
+
+        _log.Status.Should().Be(AppUpdateStatus.UpToDate);
+    }
+
+    [Fact]
+    public void After_the_update_is_found_again_the_first_tick_shows()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkFailed("net::ERR_CONNECTION_RESET");
+
+        _log.MarkChecking();
+        _log.MarkAvailable("3.1.0");
+        _log.MarkProgress(3);
+
+        _log.Status.Should().Be(AppUpdateStatus.Downloading);
+        _log.DownloadPercent.Should().Be(3);
+    }
+
+    [Fact]
+    public void An_error_that_was_not_the_downloads_still_ends_ready()
+    {
+        _log.MarkAvailable("3.1.0");
+        _log.MarkFailed("503 from GitHub");
+        _log.MarkProgress(100);
+
+        _log.MarkUpdateReady("3.1.0");
+        _log.MarkProgress(99);
+
+        _log.Status.Should().Be(AppUpdateStatus.Ready);
     }
 
     // Outside Electron there is no updater at all; the page header already says so, so no line.
